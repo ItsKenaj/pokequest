@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>PokéQuest — Logic Battle Crawler</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <!-- ============================================================
+    SCREEN: Starter Selection
+    Shown at game start. Player picks one of the 3 starters.
+  ============================================================ -->
+  <div id="screen-starter" class="screen active">
+    <h1>PokéQuest</h1>
+    <p>Choose your starter:</p>
+    <div id="starter-options">
+      <!-- TODO: populate dynamically from LP query:
+           setofall(S, starter(S)) => render one button per starter -->
+      <button onclick="Game.selectStarter('bulbasaur')">Bulbasaur</button>
+      <button onclick="Game.selectStarter('charmander')">Charmander</button>
+      <button onclick="Game.selectStarter('squirtle')">Squirtle</button>
+    </div>
+  </div>
+
+  <!-- ============================================================
+    SCREEN: Map / Grid
+    Main overworld. Player moves cell by cell toward the goal.
+  ============================================================ -->
+  <div id="screen-map" class="screen">
+    <div id="map-header">
+      <span id="map-pokemon-name"></span>
+      <span id="map-hp"></span>
+      <span id="map-level"></span>
+      <span id="map-heals">💊 Heals: <span id="heals-count">3</span></span>
+    </div>
+
+    <!-- TODO: render 5x5 grid from cell/terrain LP facts -->
+    <div id="grid-container">
+      <!-- JS populates this: one div per cell, styled by terrain -->
+    </div>
+
+    <div id="map-footer">
+      <span id="map-distance"></span>
+      <!-- Movement buttons (optional — clicking cells is nicer) -->
+    </div>
+  </div>
+
+  <!-- ============================================================
+    SCREEN: Battle
+    Turn-based fight between player pokemon and wild pokemon.
+  ============================================================ -->
+  <div id="screen-battle" class="screen">
+
+    <div id="battle-scene">
+      <div id="battle-wild-side">
+        <div id="wild-name"></div>
+        <div id="wild-hp-bar"><div id="wild-hp-fill"></div></div>
+        <div id="wild-hp-text"></div>
+        <div id="wild-status"></div>
+        <img id="wild-sprite" src="" alt="" />
+      </div>
+
+      <div id="battle-player-side">
+        <img id="player-sprite" src="" alt="" />
+        <div id="player-name"></div>
+        <div id="player-hp-bar"><div id="player-hp-fill"></div></div>
+        <div id="player-hp-text"></div>
+        <div id="player-status"></div>
+      </div>
+    </div>
+
+    <div id="battle-log"></div>
+
+    <div id="battle-actions">
+      <div id="move-buttons"></div>
+      <button id="btn-heal" onclick="Battle.useHeal()">Use Heal</button>
+    </div>
+
+  </div>
+
+  <!-- ============================================================
+    SCREEN: Game Over
+  ============================================================ -->
+  <div id="screen-gameover" class="screen">
+    <h2 id="gameover-title">Your Pokémon fainted...</h2>
+    <p id="gameover-message"></p>
+    <button onclick="Game.restart()">Try Again</button>
+  </div>
+
+  <!-- ============================================================
+    SCREEN: Win
+  ============================================================ -->
+  <div id="screen-win" class="screen">
+    <h2>You reached the goal! 🏆</h2>
+    <p id="win-message"></p>
+    <button onclick="Game.restart()">Play Again</button>
+  </div>
+
+  <!-- Scripts — epilog.js must load before everything else -->
+  <script src="js/epilog.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/battle.js"></script>
+  <script src="js/game.js"></script>
+
+</body>
+</html>

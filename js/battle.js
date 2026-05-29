@@ -1,0 +1,302 @@
+// battle.js — battle initialization, turn loop, AI, status effects, animations
+// Kenaj
+
+const Battle = (() => {
+
+  // ── Timing helpers ────────────────────────────────────────────
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+  // shake the sprite of the pokemon that just took a hit
+  function shakeSprite(pokemonName) {
+    const wildName = Engine.lookup('W', 'wildpokemon(W)');
+    const el = document.getElementById(pokemonName === wildName ? 'wild-sprite' : 'player-sprite');
+    if (!el) return;
+    el.classList.remove('shake');
+    void el.offsetWidth; // force reflow so animation restarts if hit twice fast
+    el.classList.add('shake');
+    el.addEventListener('animationend', () => el.classList.remove('shake'), { once: true });
+  }
+
+  // ── Start a new battle ────────────────────────────────────────
+  function start(wildSpecies, wildLevel) {
+    // 1. Fire startbattle operation — initializes wild pokemon stats in LP
+    Engine.operate(`startbattle(${wildSpecies},${wildLevel})`);
+
+    // 2. Initialize PP for each of the wild pokemon's moves
+    const wildMoves = Engine.setofall('M', `learns(${wildSpecies},M)`);
+    wildMoves.forEach(move => Engine.operate(`initpp(${wildSpecies},${move})`));
+
+    // 3. Set sprites from pokemondb
+    const player = Engine.lookup('P', 'playerpokemon(P)');
+    const spriteBase = 'https://img.pokemondb.net/sprites/black-white/normal';
+    document.getElementById('wild-sprite').src   = `${spriteBase}/${wildSpecies}.png`;
+    document.getElementById('player-sprite').src = `${spriteBase}/${player}.png`;
+
+    // 4. Switch to battle screen, clear previous log, render initial state
+    Game.showScreen('battle');
+    document.getElementById('battle-log').innerHTML = '';
+    renderBattleState();
+    log(`A wild ${wildSpecies} appeared!`);
+  }
+
+  // ── Player uses a move ────────────────────────────────────────
+  async function playerAttack(move) {
+    // disable buttons during turn to prevent double-clicks
+    setActionsEnabled(false);
+
+    const player = Engine.lookup('P', 'playerpokemon(P)');
+    const wild   = Engine.lookup('W', 'wildpokemon(W)');
+
+    // Handle status moves separately (growl, leer, hypnosis)
+    const isStatus = Engine.check(`isstatus(${move})`);
+    if (isStatus) {
+      applyStatusMove(player, move, wild);
+    } else {
+      Engine.operate(`attack(${player},${move},${wild})`);
+      const dmg = Engine.lookup('D', `damage(${player},${move},${wild},D)`);
+      const eff = Engine.lookup('L', `effectivenesslabel(${getMultiplier(player, move, wild)},L)`);
+      const effLabel = (eff && eff !== 'normal') ? ` — ${eff}!` : '';
+      log(`${player} used ${move}! (${dmg} dmg${effLabel})`);
+      shakeSprite(wild);
+    }
+    renderBattleState();
+    await delay(600);
+
+    // Apply burn tick if player is burned
+    if (Engine.check(`burned(${player})`)) {
+      Engine.operate(`burntick(${player})`);
+      log(`${player} is hurt by its burn!`);
+      shakeSprite(player);
+      renderBattleState();
+      await delay(500);
+    }
+
+    // Check if wild fainted
+    if (Engine.check('battlewon')) {
+      handleWin();
+      return;
+    }
+
+    // Wild pokemon's turn
+    await aiTurn();
+    setActionsEnabled(true);
+  }
+
+  // ── Use a heal ────────────────────────────────────────────────
+  async function useHeal() {
+    if (!Engine.check('canheal')) {
+      log("Can't use a heal right now.");
+      return;
+    }
+    setActionsEnabled(false);
+    const player = Engine.lookup('P', 'playerpokemon(P)');
+    Engine.operate('useheal');
+    log(`${player} was healed to full HP!`);
+    renderBattleState();
+    await delay(600);
+    await aiTurn();
+    setActionsEnabled(true);
+  }
+
+  // ── AI selects and uses its best move ─────────────────────────
+  async function aiTurn() {
+    const wild = Engine.lookup('W', 'wildpokemon(W)');
+
+    // Check if wild is asleep — wake up roll (33% chance each turn)
+    if (Engine.check(`asleep(${wild})`)) {
+      if (Math.random() < 0.33) {
+        Engine.operate(`wakeup(${wild})`);
+        log(`${wild} woke up!`);
+      } else {
+        log(`${wild} is fast asleep.`);
+        renderBattleState();
+        return;
+      }
+    }
+
+    // Check paralysis — 25% chance to be fully paralyzed
+    if (Engine.check(`paralyzed(${wild})`) && Math.random() < 0.25) {
+      log(`${wild} is fully paralyzed and can't move!`);
+      renderBattleState();
+      return;
+    }
+
+    // get all [move, score] pairs from LP, pick the highest scoring move
+    const scores = Engine.setofall2('M', 'S', 'aiscore(M,S)');
+    if (scores.length === 0) {
+      log(`${wild} has no moves — it struggles!`);
+    } else {
+      // argmax: reduce to the [move, score] pair with the biggest score
+      const [bestMove] = scores.reduce(
+        ([bm, bs], [m, s]) => parseInt(s) > parseInt(bs) ? [m, s] : [bm, bs]
+      );
+      const player = Engine.lookup('P', 'playerpokemon(P)');
+      if (Engine.check(`isstatus(${bestMove})`)) {
+        applyStatusMove(wild, bestMove, player);
+      } else {
+        Engine.operate(`attack(${wild},${bestMove},${player})`);
+        const dmg = Engine.lookup('D', `damage(${wild},${bestMove},${player},D)`);
+        log(`${wild} used ${bestMove}! (${dmg} dmg)`);
+        shakeSprite(player);
+      }
+    }
+    renderBattleState();
+    await delay(600);
+
+    // Apply burn tick to wild if burned
+    if (Engine.check(`burned(${wild})`)) {
+      Engine.operate(`burntick(${wild})`);
+      log(`${wild} is hurt by its burn!`);
+      shakeSprite(wild);
+      renderBattleState();
+      await delay(500);
+    }
+
+    // Check if player fainted
+    if (Engine.check('battlelost')) {
+      handleLoss();
+      return;
+    }
+
+    renderBattleState();
+  }
+
+  // ── Apply a status-category move ──────────────────────────────
+  function applyStatusMove(attacker, move, target) {
+    // accuracy check — hypnosis is 60%, growl/leer are 100%
+    const accuracy = parseInt(Engine.lookup('A', `moveaccuracy(${move},A)`)) || 100;
+    if (Math.random() * 100 >= accuracy) {
+      log(`${attacker} used ${move}... but it missed!`);
+      return;
+    }
+
+    const effect = Engine.lookup('E', `movestatuseffect(${move},E)`);
+    switch (effect) {
+      case 'lowerattack':
+        Engine.operate(`usegrowl(${attacker},${target})`);
+        log(`${target}'s attack fell!`);
+        break;
+      case 'lowerdefense':
+        Engine.operate(`useleer(${attacker},${target})`);
+        log(`${target}'s defense fell!`);
+        break;
+      case 'sleep':
+        if (!Engine.check(`asleep(${target})`)) {
+          Engine.operate(`applysleep(${attacker},${target})`); // decrement PP + set target asleep
+          log(`${target} fell asleep!`);
+        } else {
+          log(`${target} is already asleep.`);
+        }
+        break;
+      default:
+        log(`${attacker} used ${move}.`);
+    }
+  }
+
+  // ── Win: player beat the wild pokemon ─────────────────────────
+  function handleWin() {
+    const wild = Engine.lookup('W', 'wildpokemon(W)');
+    log(`${wild} fainted! You win!`);
+    renderBattleState();
+
+    // Clean up wild pokemon facts from LP
+    const wildMoves = Engine.setofall('M', `learns(${wild},M)`);
+    wildMoves.forEach(m => Engine.operate(`clearwildpp(${wild},${m})`));
+    if (Engine.check(`burned(${wild})`))    Engine.operate(`clearwildstatus(${wild})`);
+    if (Engine.check(`paralyzed(${wild})`)) Engine.operate(`clearwildparalysis(${wild})`);
+    if (Engine.check(`asleep(${wild})`))    Engine.operate(`clearwildsleep(${wild})`);
+    Engine.operate('endbattle');
+
+    // Level up player
+    Engine.operate('levelup');
+    const newLevel = Engine.lookup('L', 'playerlevel(L)');
+    log(`Your pokemon grew to level ${newLevel}!`);
+
+    setTimeout(() => {
+      Game.showScreen('map');
+      MapScreen.render();
+      MapScreen.updateHeader();
+    }, 1800);
+  }
+
+  // ── Loss: player pokemon fainted ──────────────────────────────
+  function handleLoss() {
+    log('Your pokemon fainted...');
+    renderBattleState();
+    setTimeout(() => Game.triggerGameOver(), 1500);
+  }
+
+  // ── Render current battle state to the DOM ────────────────────
+  function renderBattleState() {
+    // player side
+    const player = Engine.lookup('P', 'playerpokemon(P)');
+    const hp     = Engine.lookup('H', `currenthp(${player},H)`);
+    const maxhp  = Engine.lookup('M', `maxhp(${player},M)`);
+    const level  = Engine.lookup('L', 'playerlevel(L)');
+    document.getElementById('player-name').textContent = `${player} Lv.${level}`;
+    document.getElementById('player-hp-text').textContent = `${hp}/${maxhp}`;
+    const pct = Math.max(0, Math.min(100, parseInt(hp) / parseInt(maxhp) * 100));
+    document.getElementById('player-hp-fill').style.width = pct + '%';
+    const status = Engine.check(`burned(${player})`)    ? 'BRN' :
+                   Engine.check(`paralyzed(${player})`) ? 'PAR' :
+                   Engine.check(`asleep(${player})`)    ? 'SLP' : '';
+    document.getElementById('player-status').textContent = status;
+    
+    // ── WILD SIDE (same pattern) ──
+    const wild = Engine.lookup('W', 'wildpokemon(W)');
+    const wildHp = Engine.lookup('H', `currenthp(${wild},H)`);
+    const wildMaxhp = Engine.lookup('M', `maxhp(${wild},M)`);
+    const wildLevel = Engine.lookup('L', 'wildlevel(L)');
+    document.getElementById('wild-name').textContent = `${wild} Lv.${wildLevel}`;
+    document.getElementById('wild-hp-text').textContent = `${wildHp}/${wildMaxhp}`;
+    const pctWild = Math.max(0, Math.min(100, parseInt(wildHp) / parseInt(wildMaxhp) * 100));
+    document.getElementById('wild-hp-fill').style.width = pctWild + '%';
+    const wildStatus = Engine.check(`burned(${wild})`)   ? 'BRN' : 
+    Engine.check(`paralyzed(${wild})`)? 'PAR' : Engine.check(`asleep(${wild})`)? 'SLP' : '';
+    document.getElementById('wild-status').textContent = wildStatus;
+
+    // ── MOVE BUTTONS ──
+    // clear the old buttons, then build one button per legal move
+    const moveButtons = document.getElementById('move-buttons');
+    moveButtons.innerHTML = '';
+    const moves = Engine.setofall('M', 'playerlegalmoves(M)');
+    moves.forEach(move => {
+      const pp  = Engine.lookup('PP', `currentpp(${player},${move},PP)`);
+      const btn = document.createElement('button');
+      btn.textContent = `${move} (${pp})`;
+      btn.disabled = parseInt(pp) === 0;      // gray out if no PP left
+      btn.onclick = () => Battle.playerAttack(move);
+      moveButtons.appendChild(btn);
+    });
+    // ── HEAL BUTTON ──
+    // enable/disable the heal button
+    const heals = Engine.lookup('N', 'playerheals(N)');
+    const healBtn = document.getElementById('btn-heal');
+    healBtn.disabled = !Engine.check('canheal');
+    healBtn.textContent = `Heal (${heals} left)`;
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────
+  function log(msg) {
+    const logEl = document.getElementById('battle-log');
+    const line = document.createElement('p');
+    line.textContent = msg;
+    logEl.appendChild(line);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  // disable/enable all battle action buttons during an animation sequence
+  function setActionsEnabled(enabled) {
+    document.querySelectorAll('#battle-actions button, #move-buttons button')
+      .forEach(btn => btn.disabled = !enabled);
+  }
+
+  function getMultiplier(attacker, move, defender) {
+    const moveType = Engine.lookup('T', `movetype(${move},T)`);
+    const mult = Engine.lookup('M', `pokemontypemult(${moveType},${defender},M)`);
+    return parseInt(mult) || 10;
+  }
+
+  return { start, playerAttack, useHeal, renderBattleState };
+
+})();
