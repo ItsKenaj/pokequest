@@ -1,0 +1,217 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% POKEQUEST — Battle View Definitions
+%%
+%% No floats — type multipliers are scaled x10
+%% (immune=0, resists=5, neutral=10, super=20).
+%%
+%% EpilogJS requires functional arithmetic throughout:
+%% plus(A,B), minus(A,B), times(A,B,...), quotient(A,B,...)
+%% Infix operators (+,-,*,/) are absorbed into symbol names by
+%% the scanner and do not evaluate correctly.
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%%==============================================================
+%% MOVE CATEGORY HELPERS
+%%==============================================================
+
+isphysical(Move) :- movecategory(Move, physical)
+isspecial(Move)  :- movecategory(Move, special)
+isstatus(Move)   :- movecategory(Move, status)
+
+%%==============================================================
+%% DUAL TYPE HELPER
+%%==============================================================
+
+dualtype(Pokemon) :-
+    type(Pokemon, T1) &
+    type(Pokemon, T2) &
+    distinct(T1, T2)
+
+%%==============================================================
+%% TYPE MULTIPLIER (per defending type, scaled x10)
+%% Stratification: immune > effective > resists > neutral
+%%==============================================================
+
+typemultiplier(AtkType, DefType, 0) :-
+    immune(DefType, AtkType)
+
+typemultiplier(AtkType, DefType, 20) :-
+    ~immune(DefType, AtkType) &
+    effective(AtkType, DefType)
+
+typemultiplier(AtkType, DefType, 5) :-
+    ~immune(DefType, AtkType) &
+    ~effective(AtkType, DefType) &
+    resists(DefType, AtkType)
+
+typemultiplier(AtkType, DefType, 10) :-
+    ~immune(DefType, AtkType) &
+    ~effective(AtkType, DefType) &
+    ~resists(DefType, AtkType)
+
+%%==============================================================
+%% COMBINED TYPE MULTIPLIER vs a POKEMON
+%% Single-type: CombinedMult = per-type mult
+%% Dual-type:   CombinedMult = M1 * M2 / 10  (stays in x10 scale)
+%%==============================================================
+
+pokemontypemult(AtkType, Defender, Mult) :-
+    ~dualtype(Defender) &
+    type(Defender, T1) &
+    typemultiplier(AtkType, T1, Mult)
+
+pokemontypemult(AtkType, Defender, CombMult) :-
+    dualtype(Defender) &
+    type(Defender, T1) &
+    type(Defender, T2) &
+    distinct(T1, T2) &
+    typemultiplier(AtkType, T1, M1) &
+    typemultiplier(AtkType, T2, M2) &
+    evaluate(quotient(times(M1,M2),10), CombMult)
+
+%%==============================================================
+%% MAX HP — Gen 1 formula: (BaseHP * 2 * Level / 100) + Level + 10
+%%==============================================================
+
+maxhp(Pokemon, MaxHP) :-
+    playerpokemon(Pokemon) &
+    basehp(Pokemon, BaseHP) &
+    playerlevel(Level) &
+    evaluate(plus(quotient(times(BaseHP,2,Level),100),Level,10), MaxHP)
+
+maxhp(Pokemon, MaxHP) :-
+    wildpokemon(Pokemon) &
+    basehp(Pokemon, BaseHP) &
+    wildlevel(Level) &
+    evaluate(plus(quotient(times(BaseHP,2,Level),100),Level,10), MaxHP)
+
+%%==============================================================
+%% DAMAGE CALCULATION
+%% Physical: RawDmg = (2 * Power * Atk / Def / 5) + 2
+%% Special:  RawDmg = (2 * Power * AtkSpc / DefSpc / 5) + 2
+%% FinalDmg = RawDmg * CombMult / 10
+%% Status:   0 damage
+%%==============================================================
+
+damage(Attacker, Move, Defender, 0) :-
+    isstatus(Move)
+
+damage(Attacker, Move, Defender, FinalDmg) :-
+    isphysical(Move) &
+    movepower(Move, Power) &
+    movetype(Move, MoveType) &
+    currentattack(Attacker, Atk) &
+    currentdefense(Defender, Def) &
+    pokemontypemult(MoveType, Defender, CombMult) &
+    evaluate(plus(quotient(times(2,Power,Atk),Def,5),2), RawDmg) &
+    evaluate(quotient(times(RawDmg,CombMult),10), FinalDmg)
+
+damage(Attacker, Move, Defender, FinalDmg) :-
+    isspecial(Move) &
+    movepower(Move, Power) &
+    movetype(Move, MoveType) &
+    currentspecial(Attacker, AtkSpc) &
+    currentspecial(Defender, DefSpc) &
+    pokemontypemult(MoveType, Defender, CombMult) &
+    evaluate(plus(quotient(times(2,Power,AtkSpc),DefSpc,5),2), RawDmg) &
+    evaluate(quotient(times(RawDmg,CombMult),10), FinalDmg)
+
+%%==============================================================
+%% LEGAL MOVE — knows the move AND has PP remaining AND not asleep
+%%==============================================================
+
+legalmove(Pokemon, Move) :-
+    learns(Pokemon, Move) &
+    currentpp(Pokemon, Move, PP) &
+    less(0,PP) &
+    ~asleep(Pokemon)
+
+%%==============================================================
+%% FAINT AND BATTLE OUTCOME
+%%==============================================================
+
+fainted(Pokemon) :-
+    currenthp(Pokemon, HP) &
+    leq(HP,0)
+
+alive(Pokemon) :-
+    ~fainted(Pokemon)
+
+battlewon :-
+    wildpokemon(W) &
+    fainted(W)
+
+battlelost :-
+    playerpokemon(P) &
+    fainted(P)
+
+battleover :- battlewon
+battleover :- battlelost
+
+%%==============================================================
+%% STATUS CHECKS
+%%==============================================================
+
+hasburn(Pokemon)      :- burned(Pokemon)
+hasparalysis(Pokemon) :- paralyzed(Pokemon)
+hassleep(Pokemon)     :- asleep(Pokemon)
+
+anystatuseffect(Pokemon) :- burned(Pokemon)
+anystatuseffect(Pokemon) :- paralyzed(Pokemon)
+anystatuseffect(Pokemon) :- asleep(Pokemon)
+
+%% Burn end-of-turn damage: 1/16 max hp, minimum 1
+burndamage(Pokemon, BurnDmg) :-
+    burned(Pokemon) &
+    maxhp(Pokemon, MaxHP) &
+    evaluate(quotient(MaxHP,16), Raw) &
+    evaluate(max(1,Raw), BurnDmg)
+
+%%==============================================================
+%% HEAL CHECK
+%%==============================================================
+
+canheal :-
+    playerheals(N) &
+    less(0,N) &
+    playerpokemon(P) &
+    currenthp(P, HP) &
+    maxhp(P, MaxHP) &
+    less(HP,MaxHP)
+
+%%==============================================================
+%% EFFECTIVENESS LABEL (for display)
+%%==============================================================
+
+effectivenesslabel(0,  immune)
+effectivenesslabel(5,  notveryeffective)
+effectivenesslabel(10, normal)
+effectivenesslabel(20, supereffective)
+
+%%==============================================================
+%% AI MOVE SCORING — score each legal move by expected damage
+%%==============================================================
+
+aiscore(Move, Score) :-
+    wildpokemon(W) &
+    playerpokemon(P) &
+    legalmove(W, Move) &
+    damage(W, Move, P, Score)
+
+playermovescore(Move, Score) :-
+    playerpokemon(P) &
+    wildpokemon(W) &
+    legalmove(P, Move) &
+    damage(P, Move, W, Score)
+
+%%==============================================================
+%% LEGAL MOVE COLLECTIONS (for JS to query)
+%%==============================================================
+
+wildlegalmoves(Move) :-
+    wildpokemon(W) &
+    legalmove(W, Move)
+
+playerlegalmoves(Move) :-
+    playerpokemon(P) &
+    legalmove(P, Move)

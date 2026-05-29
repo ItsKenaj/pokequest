@@ -1,0 +1,88 @@
+/* style.css — PokéQuest visual layer
+   TODO: this is a structural skeleton only.
+   The frontend teammate should style this fully. */
+
+/* ── Reset & base ───────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: monospace; background: #1a1a2e; color: #eee; min-height: 100vh; }
+
+/* ── Screen management ──────────────────────────────────── */
+.screen { display: none; }
+.screen.active { display: flex; flex-direction: column; align-items: center;
+                 justify-content: center; min-height: 100vh; padding: 1rem; }
+
+/* ── Starter screen ─────────────────────────────────────── */
+#starter-options { display: flex; gap: 1rem; margin-top: 1rem; }
+
+/* ── Map screen ─────────────────────────────────────────── */
+#screen-map { justify-content: flex-start; }
+#map-header { width: 100%; padding: 0.5rem 1rem; background: #16213e;
+              display: flex; gap: 1rem; align-items: center; }
+
+#grid-container {
+  /* TODO: set up CSS grid 5x5 */
+  display: grid;
+  grid-template-columns: repeat(5, 64px);
+  grid-template-rows: repeat(5, 64px);
+  gap: 2px;
+  margin: 1rem;
+}
+
+/* TODO: style .cell, .terrain-grass, .terrain-water, .terrain-cave,
+         .player, .goal, .visited, .legal-move */
+.cell { width: 64px; height: 64px; border: 1px solid #333; cursor: default; }
+.terrain-grass { background: #2d6a2d; }
+.terrain-water { background: #1a3a6e; }
+.terrain-cave  { background: #4a3a2a; }
+.cell.player   { outline: 3px solid yellow; }
+.cell.goal     { outline: 3px solid gold; background: #8b6914; }
+.cell.visited  { opacity: 0.6; }
+.cell.legal-move { cursor: pointer; outline: 2px solid white; }
+
+/* ── Battle screen ──────────────────────────────────────── */
+#screen-battle { justify-content: space-between; gap: 0.5rem; max-width: 480px;
+                 margin: 0 auto; }
+#battle-wild, #battle-player { width: 100%; padding: 0.5rem; background: #16213e;
+                                border-radius: 6px; }
+#battle-log { width: 100%; height: 120px; overflow-y: auto; background: #0f0f23;
+              padding: 0.5rem; border-radius: 4px; font-size: 0.85rem; }
+#battle-log p { margin: 2px 0; }
+
+/* HP bars */
+#wild-hp-bar, #player-hp-bar { width: 100%; height: 10px; background: #333;
+                                 border-radius: 5px; margin: 4px 0; }
+#wild-hp-fill, #player-hp-fill { height: 100%; background: #3adb3a;
+                                   border-radius: 5px; transition: width 0.3s; }
+
+/* TODO: turn bar red when HP < 25%, yellow when < 50% */
+
+/* ── Sprite shake animation ─────────────────────────────── */
+/* Add class .shake to a sprite element to trigger on hit    */
+@keyframes shake {
+  0%   { transform: translateX(0); }
+  15%  { transform: translateX(-6px); }
+  30%  { transform: translateX(6px); }
+  45%  { transform: translateX(-5px); }
+  60%  { transform: translateX(5px); }
+  75%  { transform: translateX(-3px); }
+  90%  { transform: translateX(3px); }
+  100% { transform: translateX(0); }
+}
+.shake { animation: shake 0.4s ease; }
+
+/* ── Battle actions ─────────────────────────────────────── */
+#battle-actions { width: 100%; background: #16213e; padding: 0.5rem;
+                  border-radius: 6px; }
+#move-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem;
+                margin-bottom: 0.4rem; }
+
+/* ── Buttons (generic) ──────────────────────────────────── */
+button { padding: 0.5rem 1rem; border: none; border-radius: 4px;
+         background: #e2b93b; color: #1a1a2e; font-family: monospace;
+         font-weight: bold; cursor: pointer; }
+button:hover { background: #f0cc60; }
+button:disabled { background: #555; color: #888; cursor: not-allowed; }
+
+/* ── Win / Game Over ────────────────────────────────────── */
+#screen-win h2    { color: gold; font-size: 2rem; margin-bottom: 1rem; }
+#screen-gameover h2 { color: #e24444; font-size: 2rem; margin-bottom: 1rem; }

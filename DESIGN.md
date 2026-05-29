@@ -1,0 +1,259 @@
+# PokéQuest — Design & Implementation Notes
+**CS 151 Logic Programming — Stanford, Spring 2026**
+
+---
+
+## What the game is
+
+PokéQuest is a Pokémon-inspired grid crawler where the entire game ruleset lives in Epilog (a logic programming language). The player picks a starter Pokémon, traverses a 5×5 map, fights wild Pokémon encounters, and tries to reach the goal cell without fainting. Three heals are available. Winning and losing are determined entirely by LP-derived facts.
+
+The key architectural claim: **JavaScript only handles randomness, rendering, and turn ordering. All game logic — damage, legal moves, type matchups, status conditions, AI scoring — is expressed as LP rules and transitions.**
+
+---
+
+## File structure
+
+```
+pokequest/
+├── index.html              — four screens: starter, map, battle, win/gameover
+├── css/style.css           — visual layer (terrain colors, HP bars, layout)
+├── js/
+│   ├── epilog.js           — EpilogJS library (Stanford LP engine for the browser)
+│   ├── engine.js           — thin JS wrapper over EpilogJS (query/operate API)
+│   ├── game.js             — top-level state machine: screen flow, init, win/lose
+│   ├── map.js              — grid rendering, movement, encounter rolling
+│   └── battle.js           — turn loop, player input, AI, status effects
+└── lp/
+    ├── pokemon.lp          — species, base stats, types, moves, learnsets (base facts)
+    ├── typechart.lp        — Gen 1 type effectiveness chart (base facts)
+    ├── map.lp              — grid cells, encounter rates, spawn brackets (base facts)
+    ├── battle_rules.lp     — damage calc, legal moves, AI scoring, win/lose (view rules)
+    ├── map_rules.lp        — adjacency, reachability, encounter/spawn resolution (view rules)
+    ├── transitions.lp      — all state-mutating operations (transition rules)
+    └── pokequest_combined.lp — all six files concatenated (for reference/submission)
+```
+
+---
+
+## The LP / JS split
+
+### What lives in LP
+
+**Base facts** (`pokemon.lp`, `typechart.lp`, `map.lp`):
+Static world knowledge that never changes at runtime — species stats, type chart, grid layout, spawn probability tables.
+
+**View rules** (`battle_rules.lp`, `map_rules.lp`):
+Derived facts computed on demand from the current state. These are the core LP showcase:
+- `damage(Attacker, Move, Defender, D)` — Gen 1 damage formula
+- `pokemontypemult(AtkType, Defender, Mult)` — combined type multiplier (handles dual types)
+- `legalmove(Pokemon, Move)` — move is known, has PP, pokemon is not asleep
+- `aiscore(Move, Score)` — expected damage for each of the wild pokemon's legal moves
+- `legalplayermove(C, R)` — adjacent cells the player can move to
+- `spawnresult(Pokemon)` — which pokemon appears given a random roll
+- `wildencounteroccurs` — true if the encounter roll is within the terrain's encounter rate
+- `distancetogoal(D)` — Manhattan distance from player to goal
+- `battlewon` / `battlelost` / `canheal` / `fainted(P)` — battle outcome checks
+
+**Transition rules** (`transitions.lp`):
+State-mutating operations triggered by JS. Each transition:
+1. JS adds an action fact (e.g. `startgame(bulbasaur)`) to the dataset
+2. `compupdate` fires all matching transitions
+3. JS removes the action fact
+
+Key transitions: `startgame`, `startbattle`, `attack`, `usegrowl`, `useleer`, `applysleep`, `burntick`, `useheal`, `endbattle`, `levelup`, `playermove`.
+
+### What lives in JS
+
+- **Randomness**: encounter dice rolls, spawn dice rolls, accuracy checks, wake-up rolls, paralysis rolls — LP cannot generate random numbers
+- **Turn ordering**: who goes first, sleep/paralysis resolution each turn
+- **Rendering**: all DOM manipulation — HP bars, move buttons, grid cells
+- **Screen transitions**: starter → map → battle → win/gameover
+
+### The integration pattern (engine.js)
+
+```javascript
+Engine.setofall('M', 'playerlegalmoves(M)')    // find all bindings
+Engine.setofall2('M','S', 'aiscore(M,S)')       // find all pairs
+Engine.lookup('H', `currenthp(${player},H)`)   // find first binding
+Engine.check('battlewon')                       // boolean provability test
+Engine.operate(`attack(${player},${move},${wild})`)  // fire a transition
+```
+
+Everything returns strings (LP has no types). Use `parseInt()` before arithmetic.
+
+---
+
+## LP techniques demonstrated
+
+### 1. Recursive view definitions
+`reachable(C,R)` in `map_rules.lp` — base case (start cell) plus recursive step (reachable + adjacent). Demonstrates how LP can express transitive closure cleanly.
+
+### 2. Stratified negation
+`legalmove`, `typemultiplier`, `pokemontypemult` — use `~` (negation as failure) with proper stratification. For example, `typemultiplier` checks `~immune` and `~effective` before falling through to neutral, ensuring only one multiplier fires per pair.
+
+### 3. setofall for AI scoring
+The AI doesn't hardcode any strategy. It queries `aiscore(Move, Score)` which calls `damage(Wild, Move, Player, Score)` for each legal move, then JavaScript takes the argmax:
+```javascript
+const scores = Engine.setofall2('M', 'S', 'aiscore(M,S)');
+const [bestMove] = scores.reduce(([bm,bs],[m,s]) =>
+  parseInt(s) > parseInt(bs) ? [m,s] : [bm,bs]
+);
+```
+
+### 4. Arithmetic via evaluate
+EpilogJS uses `evaluate(expr, val)` as a sentence predicate. Arithmetic must be in functional form — `plus()`, `minus()`, `times()`, `quotient()` — because the scanner absorbs infix `+`, `-`, `*`, `/` into symbol names. Example:
+```prolog
+evaluate(plus(quotient(times(BaseHP,2,Level),100),Level,10), MaxHP)
+```
+This is the Gen 1 HP formula: `(BaseHP × 2 × Level / 100) + Level + 10`.
+
+### 5. Transition rules for state mutation
+All state changes use the `condition ==> delta` pattern. Removals use `~fact` in the delta (which triggers `compdrop`). Example — player movement:
+```prolog
+playermove(C2,R2) & playerpos(C,R) ==>
+    ~playerpos(C,R) & playerpos(C2,R2) & visited(C,R)
+```
+
+### 6. Probabilistic fact selection
+Random spawning is split between JS and LP. JS rolls a number 1–100; LP resolves which Pokémon that maps to via bracket facts:
+```prolog
+spawnresult(Pokemon) :-
+    playerterrain(T) & spawnroll(Roll) &
+    spawnbracketlo(T,Pokemon,Lo) & spawnbrackethi(T,Pokemon,Hi) &
+    leq(Lo,Roll) & leq(Roll,Hi)
+```
+This keeps randomness in JS while letting LP own the probability distribution.
+
+---
+
+## Key implementation decisions
+
+### Integer arithmetic only (×10 type scaling)
+Epilog's `quotient` does real division, which would require floats for type multipliers (0.5×, 2×). Instead all multipliers are scaled ×10: immune=0, resists=5, neutral=10, super effective=20. Combined dual-type multipliers stay in the same scale: `M1 × M2 / 10`.
+
+### Player-first turn order
+Rather than implementing speed-based priority (complex to represent in LP), the player always moves first. The speed stat is still tracked and scaled on level-up — it matters for the AI scoring (higher speed = more damage via the Gen 1 special formula quirks) but doesn't affect turn order in this implementation.
+
+### HP carries over between battles
+Player HP and PP persist across encounters. The `endbattle` transition only removes wild Pokémon facts. This means a player who enters a battle at low HP is in real danger, and the three heals become meaningful resource decisions.
+
+### Terrain is generated randomly per session
+At game load, `MapScreen.generateTerrain()` injects `terrain(C,R,T)` facts into the LP dataset via `Engine.addFact()`. The start cell (0,0) and goal cell (4,4) are always grass; all other cells are weighted random (50% grass, 25% water, 25% cave). The LP encounter system reads these facts exactly as it would read hardcoded ones.
+
+### No wildcards in LP removes
+EpilogJS's `dropfact` requires a fully ground term — you cannot remove `currenthp(P,_)`. Every transition that removes a fact first binds the old value in the precondition:
+```prolog
+attack(Attacker,Move,Defender) &
+    currenthp(Defender,OldHP) & ...
+    ==>
+    ~currenthp(Defender,OldHP) & currenthp(Defender,NewHP)
+```
+
+---
+
+## EpilogJS syntax gotchas (things we hit during implementation)
+
+| Issue | Wrong | Correct |
+|---|---|---|
+| Infix arithmetic | `evaluate(X*2+1, R)` | `evaluate(plus(times(X,2),1), R)` |
+| Comparison operators | `X > 0` | `less(0,X)` |
+| Inequality | `X != Y` | `distinct(X,Y)` |
+| Transition syntax | `op name(Args) { + fact }` | `name(Args) & precond ==> fact` |
+| Module name conflict | `const Map = ...` | `const MapScreen = ...` (conflicts with JS built-in `Map`) |
+| Template literals | `'goal(${x})'` | `` `goal(${x})` `` |
+
+---
+
+## Bugs found and fixed during development
+
+### Unsafe negation on unbound variable breaks dual-type damage (`battle_rules.lp`)
+
+**Symptom:** All battles against dual-type Pokémon (Pidgey, Bulbasaur, Geodude, Gastly, etc.) showed `null dmg` on every attack, and the wild AI used Growl every single turn.
+
+**Root cause:** The `pokemontypemult` rule for dual-type defenders had a deduplication guard intended to prevent the rule from firing twice (once per ordering of T1/T2):
+```prolog
+pokemontypemult(AtkType, Defender, CombMult) :-
+    dualtype(Defender) & type(Defender,T1) & type(Defender,T2) &
+    distinct(T1,T2) & typemultiplier(AtkType,T1,M1) &
+    typemultiplier(AtkType,T2,M2) &
+    evaluate(quotient(times(M1,M2),10), CombMult) &
+    ~type(Defender,T3) & distinct(T3,T1) & distinct(T3,T2)  ← BUG
+```
+
+`T3` is unbound when it enters `~type(Defender,T3)`. Epilog evaluates this by trying to prove `type(Defender,T3)` — which succeeds (T3 unifies with any of the defender's actual types). So `~type(Defender,T3)` is always **false** for any pokemon that actually has a type, making the entire dual-type rule fail silently.
+
+**Cascading effect on AI:** `aiscore(Move,Score)` calls `damage(Wild,Move,Player,Score)`. With `pokemontypemult` failing, all physical and special damage rules return nothing. Only status moves (hardcoded 0 damage) produce a score — so the AI scores Growl at 0 and picks it every turn.
+
+**Fix:** Removed the unsafe guard. Our dataset has no Pokémon with more than two types, so deduplication isn't needed. The rule fires twice (T1/T2 and T2/T1 orderings) but produces identical results both times, and `Engine.lookup` returns the first.
+
+**Safety rule violated:** Every variable in a negative subgoal (`~p(X)`) must appear in a positive subgoal **earlier** in the body. `T3` appeared nowhere positive before `~type(Defender,T3)`.
+
+### EpilogJS `::` handler transition syntax doesn't fire (`transitions.lp`)
+
+**Symptom:** Clicking a starter did nothing — game state never updated, header showed `null/null`.
+
+**Root cause:** EpilogJS's `::` operator (e.g. `action :: precond ==> delta`) parses as `transition(handler(action, precond), delta)`. `compupdate` looks for `transition` nodes and calls `compfinds(delta, handler(action,precond), facts, rules)`. Since `handler` is not a defined predicate in either facts or rules, the query always returns empty and no transitions ever fire.
+
+**Fix:** Rewrote all transitions to direct `==>` form with the action fact included in the condition:
+```prolog
+startgame(Species) & basehp(Species,BaseHP) & ... ==> playerpokemon(Species) & ...
+```
+When `Engine.operate('startgame(bulbasaur)')` temporarily adds `startgame(bulbasaur)` to facts, `compfinds` can satisfy the condition and fire the delta.
+
+### Infix arithmetic silently wrong (`battle_rules.lp`, `transitions.lp`, `map_rules.lp`)
+
+**Symptom:** Rules loaded (Rules > 0) but all stat calculations produced garbage — HP values were literal strings like `"BaseHP*2*5/100+5+10"` instead of numbers.
+
+**Root cause:** EpilogJS's scanner includes `*`, `+`, `-`, `/` in `idcharp()` (valid identifier characters). When `scansymbol` reads a token starting with a letter, it consumes all consecutive `idcharp` characters — including operators. So `BaseHP*2*5/100` becomes one symbol token `"BaseHP*2*5/100"`, treated as an unbound variable. `evaluate` saw an unbound variable, returned false, and the rule failed silently or bound the result to the literal string.
+
+**Fix:** All arithmetic rewritten to functional prefix form: `plus()`, `minus()`, `times()`, `quotient()`, `abs()`, `max()`. Separately, `>`, `<`, `>=`, `<=` are not scanner tokens at all (throw error) — replaced with `less()` and `leq()`. `!=` causes `scanthussym` to throw on the bare `=` — replaced with `distinct()`.
+
+### `applysleep` put the wrong Pokémon to sleep
+
+**Symptom:** Using Hypnosis put the player's own Pokémon to sleep, not the wild one.
+
+**Root cause:** `Engine.operate(`applysleep(${attacker})`)` passed the attacker, but the LP transition `applysleep(Pokemon) ==> asleep(Pokemon)` set `asleep` on whoever was passed in.
+
+**Fix:** Added a target argument: `applysleep(Attacker,Target) ==> asleep(Target) & ~pp...`. JS call updated to `applysleep(${attacker},${target})`.
+
+---
+
+## Game flow walkthrough
+
+1. **Load** — `Engine.load()` fetches all 6 LP files, parses with EpilogJS. `MapScreen.generateTerrain()` injects random terrain facts. Starter screen shown.
+
+2. **Pick starter** — `Game.selectStarter('charmander')`:
+   - `Engine.operate('startgame(charmander)')` → fires transition → adds `playerpokemon`, `playerlevel(5)`, `playerpos(0,0)`, all current stats
+   - `Engine.setofall('M', 'learns(charmander,M)')` → for each move: `Engine.operate('initpp(charmander,ember)')`
+   - Map screen shown, `MapScreen.render()` + `MapScreen.updateHeader()` called
+
+3. **Move** — `MapScreen.movePlayer(1,0)`:
+   - `Engine.operate('playermove(1,0)')` → removes old `playerpos`, adds new one + `visited`
+   - Check `atgoal` → if yes, win
+   - Roll encounter die → if ≤ terrain rate, roll spawn die → `spawnresult` LP query → `Battle.start(species, level)`
+
+4. **Battle turn** — `Battle.playerAttack('ember')`:
+   - `Engine.operate('attack(charmander,ember,rattata)')` → damage calculated in LP precondition, HP updated
+   - `Engine.lookup('D', 'damage(charmander,ember,rattata,D)')` → get damage for log
+   - Check `battlewon` → if yes, `handleWin()`: cleanup wild facts, `levelup` transition, return to map
+   - Else: `aiTurn()` → `setofall2('M','S','aiscore(M,S)')` → argmax → operate attack
+
+5. **Win** — player reaches `goalcell(4,4)` → `atgoal` is true → `Game.triggerWin()`
+
+---
+
+## Team contributions
+
+| Component | Owner |
+|---|---|
+| LP dataset (species, moves, type chart, map, spawn tables) | Kenaj |
+| LP rules (damage calc, type multipliers, legal moves, win/lose, AI scoring, adjacency) | Kenaj |
+| LP transitions (all state-mutating operations) | Kenaj |
+| EpilogJS integration layer (`engine.js`) | Kenaj & Tafara |
+| Battle turn loop + animations (`battle.js`) | Kenaj & Gavin |
+| Map rendering and movement (`map.js`) | Kenaj & Tafara |
+| Top-level game flow (`game.js`) | Kenaj & Gavin |
+| Visual design and CSS | Gavin |
+| Variable board size + report coordination | Tafara |
+| Written report | All |
+| Video presentation | All |

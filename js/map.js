@@ -1,0 +1,127 @@
+// map.js — grid rendering, player movement, encounter rolling, spawn resolution
+// Kenaj, Tafara
+
+const MapScreen = (() => {
+
+  // ── Render the 5x5 grid from LP facts ─────────────────────────
+  // Called once at game start and after each player move.
+  function render() {
+    const container = document.getElementById('grid-container');
+    container.innerHTML = '';   // wipe the old grid before redrawing
+
+    // Build the 5×5 grid. For each cell, create a <div> and add
+    // the right CSS classes so it looks correct.
+    //   Get all [col, row] pairs from LP:
+    //   const cells = Engine.setofall2('C', 'R', 'cell(C,R)');
+    //   cells is now an array like [['0','0'], ['1','0'], ...]
+    //
+    const cells = Engine.setofall2('C','R','cell(C,R)');
+    cells.forEach(([c, r]) => {
+      const terrain = Engine.lookup('T', `terrain(${c},${r},T)`);
+      const visited = Engine.check(`visited(${c},${r})`);
+      const isPlayer = Engine.check(`playerpos(${c},${r})`);
+      const isGoal = Engine.check(`goalcell(${c},${r})`);
+      const isLegal = Engine.check(`legalplayermove(${c},${r})`);
+      // create the div and add classes:
+      const div = document.createElement('div')
+      div.classList.add('cell');
+      div.classList.add(`terrain-${terrain}`);
+      if (visited) div.classList.add('visited');
+      if (isPlayer) div.classList.add('player');
+      if (isGoal) div.classList.add('goal');
+      if (isLegal) {
+        div.classList.add('legal-move');
+        div.onclick = () => MapScreen.movePlayer(c, r)
+      }
+      // position it in the CSS grid (col/row are 0-based, grid is 1-based):
+      div.style.gridColumn = parseInt(c) + 1;
+      div.style.gridRow = parseInt(r) + 1;
+      container.appendChild(div);
+    });
+    console.log('MapScreen.render: grid rendered');
+  }
+
+  // ── Move player to (col, row) ──────────────────────────────────
+  function movePlayer(col, row) {
+    // 1. Fire the playermove operation
+    Engine.operate(`playermove(${col},${row})`);
+
+    // 2. Check if player is at the goal
+    if (Engine.check('atgoal')) {
+      Game.triggerWin();
+      return;
+    }
+
+    // 3. Roll for encounter
+    const roll = rollEncounterDie();
+    Engine.operate(`setencounterroll(${roll})`);
+    const encounter = Engine.check('wildencounteroccurs');
+    Engine.operate('clearencounterroll');
+
+    if (encounter) {
+      // 4. Resolve which pokemon spawns
+      const spawnRoll = rollSpawnDie();
+      Engine.operate(`setspawnroll(${spawnRoll})`);
+      const wildSpecies = Engine.lookup('P', 'spawnresult(P)');
+      Engine.operate('clearspawnroll');
+
+      // 5. Determine wild level (player level ± 1)
+      const playerLevel = parseInt(Engine.lookup('L', 'playerlevel(L)'));
+      const wildLevel = Math.max(2, playerLevel + randInt(-1, 1));
+
+      // 6. Hand off to Battle — skip if spawn rolled a no-encounter bracket
+      if (!wildSpecies || wildSpecies === 'none') {
+        render();
+        updateHeader();
+        return;
+      }
+      Battle.start(wildSpecies, wildLevel);
+    } else {
+      // No encounter — just re-render the map
+      render();
+      updateHeader();
+    }
+  }
+
+  // ── Update the map header (pokemon name, HP, level, heals) ────
+  function updateHeader() {
+    // read facts from LP and write them into the header DOM elements.
+    const pokemon = Engine.lookup('P', 'playerpokemon(P)');
+    const hp = Engine.lookup('H', `currenthp(${pokemon},H)`);
+    const maxhp = Engine.lookup('M', `maxhp(${pokemon},M)`);
+    const level = Engine.lookup('L', 'playerlevel(L)');
+    const heals = Engine.lookup('N', 'playerheals(N)');
+    const dist = Engine.lookup('D', 'distancetogoal(D)');
+    document.getElementById('map-pokemon-name').textContent = pokemon;
+    document.getElementById('map-hp').textContent = `${hp}/${maxhp}`;
+    document.getElementById('map-level').textContent = `Lv.${level}`;
+    document.getElementById('heals-count').textContent = heals;
+    document.getElementById('map-distance').textContent = `${dist} steps to goal`;
+  }
+
+  // ── Generate random terrain and inject into LP ────────────────
+  // Called once after LP loads. Start (0,0) and goal (4,4) are
+  // always grass; all other cells are weighted random.
+  function generateTerrain() {
+    // weighted pool: ~50% grass, ~25% water, ~25% cave
+    const pool = ['grass','grass','grass','water','water','cave','cave'];
+    for (let r = 0; r < 5; r++) {
+      for (let c = 0; c < 5; c++) {
+        const isStart = c === 0 && r === 0;
+        const isGoal  = c === 4 && r === 4;
+        const terrain = (isStart || isGoal)
+          ? 'grass'
+          : pool[Math.floor(Math.random() * pool.length)];
+        Engine.addFact(`terrain(${c},${r},${terrain})`);
+      }
+    }
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────
+  function rollEncounterDie() { return Math.floor(Math.random() * 100) + 1; }
+  function rollSpawnDie()     { return Math.floor(Math.random() * 100) + 1; }
+  function randInt(min, max)  { return Math.floor(Math.random() * (max - min + 1)) + min; }
+
+  return { render, movePlayer, updateHeader, generateTerrain };
+
+})();
