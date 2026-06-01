@@ -3,21 +3,21 @@
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 %%==============================================================
-%% STARTGAME — initialize player at level 5
+%% STARTGAME — initialize player at level 10
 %%==============================================================
 
 startgame(Species) &
     basehp(Species,BaseHP) & baseattack(Species,BaseAtk) &
     basedefense(Species,BaseDef) & basespecial(Species,BaseSpc) &
     basespeed(Species,BaseSpd) &
-    evaluate(plus(quotient(times(BaseHP,2,5),100),15), StartHP) &
-    evaluate(plus(quotient(times(BaseAtk,2,5),100),5), StartAtk) &
-    evaluate(plus(quotient(times(BaseDef,2,5),100),5), StartDef) &
-    evaluate(plus(quotient(times(BaseSpc,2,5),100),5), StartSpc) &
-    evaluate(plus(quotient(times(BaseSpd,2,5),100),5), StartSpd)
+    evaluate(plus(quotient(times(BaseHP,2,10),100),20), StartHP) &
+    evaluate(plus(quotient(times(BaseAtk,2,10),100),5), StartAtk) &
+    evaluate(plus(quotient(times(BaseDef,2,10),100),5), StartDef) &
+    evaluate(plus(quotient(times(BaseSpc,2,10),100),5), StartSpc) &
+    evaluate(plus(quotient(times(BaseSpd,2,10),100),5), StartSpd)
     ==>
     playerpokemon(Species) &
-    playerlevel(5) &
+    playerlevel(10) &
     playerheals(3) &
     playerpos(0,0) &
     currenthp(Species,StartHP) &
@@ -88,7 +88,7 @@ attack(Attacker,Move,Defender) &
 usegrowl(Attacker,Defender) &
     currentpp(Attacker,growl,OldPP) &
     currentattack(Defender,OldAtk) &
-    evaluate(quotient(times(OldAtk,9),10), NewAtk) &
+    evaluate(floor(quotient(times(OldAtk,9),10)), NewAtk) &
     evaluate(minus(OldPP,1), NewPP)
     ==>
     ~currentattack(Defender,OldAtk) & currentattack(Defender,NewAtk) &
@@ -97,7 +97,7 @@ usegrowl(Attacker,Defender) &
 useleer(Attacker,Defender) &
     currentpp(Attacker,leer,OldPP) &
     currentdefense(Defender,OldDef) &
-    evaluate(quotient(times(OldDef,9),10), NewDef) &
+    evaluate(floor(quotient(times(OldDef,9),10)), NewDef) &
     evaluate(minus(OldPP,1), NewPP)
     ==>
     ~currentdefense(Defender,OldDef) & currentdefense(Defender,NewDef) &
@@ -117,7 +117,7 @@ applyburn(Pokemon) ==> burned(Pokemon)
 
 applyparalysis(Pokemon) &
     currentspeed(Pokemon,OldSpd) &
-    evaluate(quotient(OldSpd,4), NewSpd)
+    evaluate(floor(quotient(OldSpd,4)), NewSpd)
     ==>
     paralyzed(Pokemon) &
     ~currentspeed(Pokemon,OldSpd) & currentspeed(Pokemon,NewSpd)
@@ -180,10 +180,11 @@ levelup &
     evaluate(plus(quotient(times(BaseAtk,2,NewLvl),100),5), NewAtk) &
     evaluate(plus(quotient(times(BaseDef,2,NewLvl),100),5), NewDef) &
     evaluate(plus(quotient(times(BaseSpc,2,NewLvl),100),5), NewSpc) &
-    evaluate(plus(quotient(times(BaseSpd,2,NewLvl),100),5), NewSpd)
+    evaluate(plus(quotient(times(BaseSpd,2,NewLvl),100),5), NewSpd) &
+    evaluate(max(OldHP,NewMaxHP), NewHP)
     ==>
     ~playerlevel(OldLvl) & playerlevel(NewLvl) &
-    ~currenthp(P,OldHP) & currenthp(P,NewMaxHP) &
+    ~currenthp(P,OldHP) & currenthp(P,NewHP) &
     ~currentattack(P,OldAtk) & currentattack(P,NewAtk) &
     ~currentdefense(P,OldDef) & currentdefense(P,NewDef) &
     ~currentspecial(P,OldSpc) & currentspecial(P,NewSpc) &

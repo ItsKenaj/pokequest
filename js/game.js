@@ -36,8 +36,10 @@ const Game = (() => {
   // ── Win ───────────────────────────────────────────────────────
   function triggerWin() {
     const level = Engine.lookup('L', 'playerlevel(L)') || '?';
+    const defeated = Battle.getWins();
+    const pokemon = Engine.lookup('P', 'playerpokemon(P)') || 'Your pokemon';
     document.getElementById('win-message').textContent =
-      `You made it to the goal at level ${level}!`;
+      `${pokemon} reached level ${level} and defeated ${defeated} wild Pokémon!`;
     showScreen('win');
   }
 

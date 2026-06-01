@@ -32,7 +32,7 @@ const MapScreen = (() => {
       div.classList.add(`terrain-${terrain}`);
       if (visited) div.classList.add('visited');
       if (isPlayer) div.classList.add('player');
-      if (isGoal) div.classList.add('goal');
+      if (isGoal) { div.classList.add('goal'); div.textContent = 'GOAL'; }
       if (isLegal) {
         div.classList.add('legal-move');
         div.onclick = () => MapScreen.movePlayer(c, r)
@@ -69,9 +69,10 @@ const MapScreen = (() => {
       const wildSpecies = Engine.lookup('P', 'spawnresult(P)');
       Engine.operate('clearspawnroll');
 
-      // 5. Determine wild level (player level ± 1)
+      // 5. Wild level: 4 below player ± 2, so early fights are winnable
+      //    (at player level 10: wild is 6-8; scales up as player levels)
       const playerLevel = parseInt(Engine.lookup('L', 'playerlevel(L)'));
-      const wildLevel = Math.max(2, playerLevel + randInt(-1, 1));
+      const wildLevel = Math.max(3, playerLevel - 4 + randInt(-2, 2));
 
       // 6. Hand off to Battle — skip if spawn rolled a no-encounter bracket
       if (!wildSpecies || wildSpecies === 'none') {
@@ -101,6 +102,11 @@ const MapScreen = (() => {
     document.getElementById('map-level').textContent = `Lv.${level}`;
     document.getElementById('heals-count').textContent = heals;
     document.getElementById('map-distance').textContent = `${dist} steps to goal`;
+    const healBtn = document.getElementById('btn-map-heal');
+    if (healBtn) {
+      healBtn.textContent = `Use Heal (${heals} left)`;
+      healBtn.disabled = !Engine.check('canheal');
+    }
   }
 
   // ── Generate random terrain and inject into LP ────────────────
@@ -127,11 +133,18 @@ const MapScreen = (() => {
     }
   }
 
+  // ── Use a heal from the map screen ───────────────────────────
+  function healPlayer() {
+    if (!Engine.check('canheal')) return;
+    Engine.operate('useheal');
+    updateHeader();
+  }
+
   // ── Helpers ───────────────────────────────────────────────────
   function rollEncounterDie() { return Math.floor(Math.random() * 100) + 1; }
   function rollSpawnDie()     { return Math.floor(Math.random() * 100) + 1; }
   function randInt(min, max)  { return Math.floor(Math.random() * (max - min + 1)) + min; }
 
-  return { render, movePlayer, updateHeader, generateTerrain };
+  return { render, movePlayer, updateHeader, healPlayer, generateTerrain };
 
 })();

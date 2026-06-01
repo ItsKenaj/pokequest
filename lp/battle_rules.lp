@@ -67,7 +67,7 @@ pokemontypemult(AtkType, Defender, CombMult) :-
     distinct(T1, T2) &
     typemultiplier(AtkType, T1, M1) &
     typemultiplier(AtkType, T2, M2) &
-    evaluate(quotient(times(M1,M2),10), CombMult)
+    evaluate(floor(quotient(times(M1,M2),10)), CombMult)
 
 %%==============================================================
 %% MAX HP — Gen 1 formula: (BaseHP * 2 * Level / 100) + Level + 10
@@ -103,8 +103,8 @@ damage(Attacker, Move, Defender, FinalDmg) :-
     currentattack(Attacker, Atk) &
     currentdefense(Defender, Def) &
     pokemontypemult(MoveType, Defender, CombMult) &
-    evaluate(plus(quotient(times(2,Power,Atk),Def,5),2), RawDmg) &
-    evaluate(quotient(times(RawDmg,CombMult),10), FinalDmg)
+    evaluate(floor(plus(quotient(times(2,Power,Atk),Def,5),2)), RawDmg) &
+    evaluate(floor(quotient(times(RawDmg,CombMult),10)), FinalDmg)
 
 damage(Attacker, Move, Defender, FinalDmg) :-
     isspecial(Move) &
@@ -113,8 +113,8 @@ damage(Attacker, Move, Defender, FinalDmg) :-
     currentspecial(Attacker, AtkSpc) &
     currentspecial(Defender, DefSpc) &
     pokemontypemult(MoveType, Defender, CombMult) &
-    evaluate(plus(quotient(times(2,Power,AtkSpc),DefSpc,5),2), RawDmg) &
-    evaluate(quotient(times(RawDmg,CombMult),10), FinalDmg)
+    evaluate(floor(plus(quotient(times(2,Power,AtkSpc),DefSpc,5),2)), RawDmg) &
+    evaluate(floor(quotient(times(RawDmg,CombMult),10)), FinalDmg)
 
 %%==============================================================
 %% LEGAL MOVE — knows the move AND has PP remaining AND not asleep
@@ -164,7 +164,7 @@ anystatuseffect(Pokemon) :- asleep(Pokemon)
 burndamage(Pokemon, BurnDmg) :-
     burned(Pokemon) &
     maxhp(Pokemon, MaxHP) &
-    evaluate(quotient(MaxHP,16), Raw) &
+    evaluate(floor(quotient(MaxHP,16)), Raw) &
     evaluate(max(1,Raw), BurnDmg)
 
 %%==============================================================

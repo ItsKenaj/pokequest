@@ -6,6 +6,9 @@ const Battle = (() => {
   // ── Timing helpers ────────────────────────────────────────────
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+  let busy = false;
+  let wins = 0;
+
   // shake the sprite of the pokemon that just took a hit
   function shakeSprite(pokemonName) {
     const wildName = Engine.lookup('W', 'wildpokemon(W)');
@@ -19,6 +22,7 @@ const Battle = (() => {
 
   // ── Start a new battle ────────────────────────────────────────
   function start(wildSpecies, wildLevel) {
+    busy = false;
     // 1. Fire startbattle operation — initializes wild pokemon stats in LP
     Engine.operate(`startbattle(${wildSpecies},${wildLevel})`);
 
@@ -41,7 +45,8 @@ const Battle = (() => {
 
   // ── Player uses a move ────────────────────────────────────────
   async function playerAttack(move) {
-    // disable buttons during turn to prevent double-clicks
+    if (busy) return;
+    busy = true;
     setActionsEnabled(false);
 
     const player = Engine.lookup('P', 'playerpokemon(P)');
@@ -52,12 +57,17 @@ const Battle = (() => {
     if (isStatus) {
       applyStatusMove(player, move, wild);
     } else {
-      Engine.operate(`attack(${player},${move},${wild})`);
-      const dmg = Engine.lookup('D', `damage(${player},${move},${wild},D)`);
-      const eff = Engine.lookup('L', `effectivenesslabel(${getMultiplier(player, move, wild)},L)`);
-      const effLabel = (eff && eff !== 'normal') ? ` — ${eff}!` : '';
-      log(`${player} used ${move}! (${dmg} dmg${effLabel})`);
-      shakeSprite(wild);
+      const accuracy = parseInt(Engine.lookup('A', `moveaccuracy(${move},A)`)) || 100;
+      if (Math.random() * 100 >= accuracy) {
+        log(`${player} used ${move}... but it missed!`);
+      } else {
+        Engine.operate(`attack(${player},${move},${wild})`);
+        const dmg = Engine.lookup('D', `damage(${player},${move},${wild},D)`);
+        const eff = Engine.lookup('L', `effectivenesslabel(${getMultiplier(player, move, wild)},L)`);
+        const effLabel = (eff && eff !== 'normal') ? ` — ${eff}!` : '';
+        log(`${player} used ${move}! (${dmg} dmg${effLabel})`);
+        shakeSprite(wild);
+      }
     }
     renderBattleState();
     await delay(600);
@@ -79,34 +89,39 @@ const Battle = (() => {
 
     // Wild pokemon's turn
     await aiTurn();
+    busy = false;
     setActionsEnabled(true);
   }
 
   // ── Use a heal ────────────────────────────────────────────────
   async function useHeal() {
+    if (busy) return;
     if (!Engine.check('canheal')) {
       log("Can't use a heal right now.");
       return;
     }
+    busy = true;
     setActionsEnabled(false);
     const player = Engine.lookup('P', 'playerpokemon(P)');
     Engine.operate('useheal');
     log(`${player} was healed to full HP!`);
     renderBattleState();
-    await delay(600);
-    await aiTurn();
+    await delay(400);
+    busy = false;
     setActionsEnabled(true);
   }
 
   // ── AI selects and uses its best move ─────────────────────────
   async function aiTurn() {
     const wild = Engine.lookup('W', 'wildpokemon(W)');
+    if (!wild) return; // battle already ended (should not happen with busy flag)
 
     // Check if wild is asleep — wake up roll (33% chance each turn)
     if (Engine.check(`asleep(${wild})`)) {
       if (Math.random() < 0.33) {
         Engine.operate(`wakeup(${wild})`);
         log(`${wild} woke up!`);
+        renderBattleState();
       } else {
         log(`${wild} is fast asleep.`);
         renderBattleState();
@@ -134,10 +149,15 @@ const Battle = (() => {
       if (Engine.check(`isstatus(${bestMove})`)) {
         applyStatusMove(wild, bestMove, player);
       } else {
-        Engine.operate(`attack(${wild},${bestMove},${player})`);
-        const dmg = Engine.lookup('D', `damage(${wild},${bestMove},${player},D)`);
-        log(`${wild} used ${bestMove}! (${dmg} dmg)`);
-        shakeSprite(player);
+        const accuracy = parseInt(Engine.lookup('A', `moveaccuracy(${bestMove},A)`)) || 100;
+        if (Math.random() * 100 >= accuracy) {
+          log(`${wild} used ${bestMove}... but it missed!`);
+        } else {
+          Engine.operate(`attack(${wild},${bestMove},${player})`);
+          const dmg = Engine.lookup('D', `damage(${wild},${bestMove},${player},D)`);
+          log(`${wild} used ${bestMove}! (${dmg} dmg)`);
+          shakeSprite(player);
+        }
       }
     }
     renderBattleState();
@@ -193,8 +213,32 @@ const Battle = (() => {
     }
   }
 
+  // ── Skip turn when player has no legal moves (asleep / PP gone) ─
+  async function skipTurn() {
+    if (busy) return;
+    busy = true;
+    setActionsEnabled(false);
+
+    const player = Engine.lookup('P', 'playerpokemon(P)');
+    if (Engine.check(`asleep(${player})`)) {
+      if (Math.random() < 0.33) {
+        Engine.operate(`wakeup(${player})`);
+        log(`${player} woke up!`);
+      } else {
+        log(`${player} is fast asleep.`);
+      }
+      renderBattleState();
+      await delay(600);
+    }
+
+    await aiTurn();
+    busy = false;
+    setActionsEnabled(true);
+  }
+
   // ── Win: player beat the wild pokemon ─────────────────────────
   function handleWin() {
+    wins++;
     const wild = Engine.lookup('W', 'wildpokemon(W)');
     log(`${wild} fainted! You win!`);
     renderBattleState();
@@ -210,7 +254,10 @@ const Battle = (() => {
     // Level up player
     Engine.operate('levelup');
     const newLevel = Engine.lookup('L', 'playerlevel(L)');
-    log(`Your pokemon grew to level ${newLevel}!`);
+    const player = Engine.lookup('P', 'playerpokemon(P)');
+    const hpLeft = Engine.lookup('H', `currenthp(${player},H)`);
+    const maxHp  = Engine.lookup('M', `maxhp(${player},M)`);
+    log(`${player} grew to level ${newLevel}! (${hpLeft}/${maxHp} HP)`);
 
     setTimeout(() => {
       Game.showScreen('map');
@@ -264,15 +311,24 @@ const Battle = (() => {
       const pp  = Engine.lookup('PP', `currentpp(${player},${move},PP)`);
       const btn = document.createElement('button');
       btn.textContent = `${move} (${pp})`;
-      btn.disabled = parseInt(pp) === 0;      // gray out if no PP left
+      btn.disabled = busy || parseInt(pp) === 0;
       btn.onclick = () => Battle.playerAttack(move);
       moveButtons.appendChild(btn);
     });
+    // if no legal moves (asleep or PP exhausted), show a skip-turn button
+    if (moves.length === 0) {
+      const btn = document.createElement('button');
+      const asleep = Engine.check(`asleep(${player})`);
+      btn.textContent = asleep ? `${player} is asleep...` : 'No moves — skip turn';
+      btn.disabled = busy;
+      btn.onclick = () => Battle.skipTurn();
+      moveButtons.appendChild(btn);
+    }
     // ── HEAL BUTTON ──
     // enable/disable the heal button
     const heals = Engine.lookup('N', 'playerheals(N)');
     const healBtn = document.getElementById('btn-heal');
-    healBtn.disabled = !Engine.check('canheal');
+    healBtn.disabled = busy || !Engine.check('canheal');
     healBtn.textContent = `Heal (${heals} left)`;
   }
 
@@ -297,6 +353,6 @@ const Battle = (() => {
     return parseInt(mult) || 10;
   }
 
-  return { start, playerAttack, useHeal, renderBattleState };
+  return { start, playerAttack, useHeal, skipTurn, renderBattleState, getWins: () => wins };
 
 })();

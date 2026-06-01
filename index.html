@@ -13,6 +13,12 @@
   ============================================================ -->
   <div id="screen-starter" class="screen active">
     <h1>PokéQuest</h1>
+    <div id="starter-objective">
+      <p>Pick your starter and reach the highlighted goal cell without fainting to win.</p>
+      <p>You have <strong>3 heals</strong> — use them on the map or mid-battle, free of charge.</p>
+      <p>Encounters happen as you walk; different terrain means different Pokémon.</p>
+      <p>Choose your moves wisely — type matchups can turn a fight instantly.</p>
+    </div>
     <p>Choose your starter:</p>
     <div id="starter-options">
       <!-- TODO: populate dynamically from LP query:
@@ -42,7 +48,7 @@
 
     <div id="map-footer">
       <span id="map-distance"></span>
-      <!-- Movement buttons (optional — clicking cells is nicer) -->
+      <button id="btn-map-heal" onclick="MapScreen.healPlayer()">Use Heal</button>
     </div>
   </div>
 
