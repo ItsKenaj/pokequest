@@ -3,13 +3,17 @@
 
 const MapScreen = (() => {
 
-  // ── Render the 5x5 grid from LP facts ─────────────────────────
+  const gridSize = randInt(4, 8);
+
+  // ── Render the grid from LP facts ─────────────────────────────
   // Called once at game start and after each player move.
   function render() {
     const container = document.getElementById('grid-container');
     container.innerHTML = '';   // wipe the old grid before redrawing
+    container.style.gridTemplateColumns = `repeat(${gridSize}, 64px)`;
+    container.style.gridTemplateRows = `repeat(${gridSize}, 64px)`;
 
-    // Build the 5×5 grid. For each cell, create a <div> and add
+    // Build the grid. For each cell, create a <div> and add
     // the right CSS classes so it looks correct.
     //   Get all [col, row] pairs from LP:
     //   const cells = Engine.setofall2('C', 'R', 'cell(C,R)');
@@ -100,15 +104,21 @@ const MapScreen = (() => {
   }
 
   // ── Generate random terrain and inject into LP ────────────────
-  // Called once after LP loads. Start (0,0) and goal (4,4) are
+  // Called once after LP loads. Start (0,0) and the goal corner are
   // always grass; all other cells are weighted random.
   function generateTerrain() {
     // weighted pool: ~50% grass, ~25% water, ~25% cave
     const pool = ['grass','grass','grass','water','water','cave','cave'];
-    for (let r = 0; r < 5; r++) {
-      for (let c = 0; c < 5; c++) {
+    const goalCoord = gridSize - 1;
+
+    Engine.addFact('startcell(0,0)');
+    Engine.addFact(`goalcell(${goalCoord},${goalCoord})`);
+
+    for (let r = 0; r < gridSize; r++) {
+      for (let c = 0; c < gridSize; c++) {
+        Engine.addFact(`cell(${c},${r})`);
         const isStart = c === 0 && r === 0;
-        const isGoal  = c === 4 && r === 4;
+        const isGoal  = c === goalCoord && r === goalCoord;
         const terrain = (isStart || isGoal)
           ? 'grass'
           : pool[Math.floor(Math.random() * pool.length)];
