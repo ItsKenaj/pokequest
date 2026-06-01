@@ -5,7 +5,7 @@
 
 ## What the game is
 
-PokéQuest is a Pokémon-inspired grid crawler where the entire game ruleset lives in Epilog (a logic programming language). The player picks a starter Pokémon, traverses a 5×5 map, fights wild Pokémon encounters, and tries to reach the goal cell without fainting. Three heals are available. Winning and losing are determined entirely by LP-derived facts.
+PokéQuest is a Pokémon-inspired grid crawler where the entire game ruleset lives in Epilog (a logic programming language). The player picks a starter Pokémon, traverses a randomly sized 4×4 to 8×8 map, fights wild Pokémon encounters, and tries to reach the goal cell without fainting. Three heals are available. Winning and losing are determined entirely by LP-derived facts.
 
 The key architectural claim: **JavaScript only handles randomness, rendering, and turn ordering. All game logic — damage, legal moves, type matchups, status conditions, AI scoring — is expressed as LP rules and transitions.**
 
@@ -238,7 +238,7 @@ When `Engine.operate('startgame(bulbasaur)')` temporarily adds `startgame(bulbas
    - Check `battlewon` → if yes, `handleWin()`: cleanup wild facts, `levelup` transition, return to map
    - Else: `aiTurn()` → `setofall2('M','S','aiscore(M,S)')` → argmax → operate attack
 
-5. **Win** — player reaches `goalcell(4,4)` → `atgoal` is true → `Game.triggerWin()`
+5. **Win** — player reaches the generated `goalcell(C,R)` → `atgoal` is true → `Game.triggerWin()`
 
 ---
 
