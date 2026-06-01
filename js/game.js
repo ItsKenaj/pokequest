@@ -52,7 +52,26 @@ const Game = (() => {
   function init() {
     Engine.load(() => {
       console.log('All LP files loaded. Ready.');
-      MapScreen.generateTerrain();  // inject random terrain facts into LP
+      MapScreen.generateTerrain();
+
+      const starters = Engine.setofall('S', 'starter(S)');
+      const opts = document.getElementById('starter-options');
+      starters.forEach(s => {
+        const btn = document.createElement('button');
+        btn.textContent = s.charAt(0).toUpperCase() + s.slice(1);
+        btn.onclick = () => Game.selectStarter(s);
+        opts.appendChild(btn);
+      });
+
+      const randomBtn = document.createElement('button');
+      randomBtn.textContent = 'Random';
+      randomBtn.onclick = () => {
+        const all = Engine.setofall('P', 'pokemon(P)');
+        const pick = all[Math.floor(Math.random() * all.length)];
+        Game.selectStarter(pick);
+      };
+      opts.appendChild(randomBtn);
+
       showScreen('starter');
     });
   }
