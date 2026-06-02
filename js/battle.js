@@ -9,7 +9,18 @@ const Battle = (() => {
   let busy = false;
   let wins = 0;
 
-  // shake the sprite of the pokemon that just took a hit
+  function lungeSprite(pokemonName) {
+    const wildName = Engine.lookup('W', 'wildpokemon(W)');
+    const isWild = pokemonName === wildName;
+    const el = document.getElementById(isWild ? 'wild-sprite' : 'player-sprite');
+    if (!el) return;
+    const cls = isWild ? 'lunge-left' : 'lunge-right';
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+    el.addEventListener('animationend', () => el.classList.remove(cls), { once: true });
+  }
+
   function shakeSprite(pokemonName) {
     const wildName = Engine.lookup('W', 'wildpokemon(W)');
     const el = document.getElementById(pokemonName === wildName ? 'wild-sprite' : 'player-sprite');
@@ -61,6 +72,7 @@ const Battle = (() => {
       if (Math.random() * 100 >= accuracy) {
         log(`${player} used ${move}... but it missed!`);
       } else {
+        lungeSprite(player);
         Engine.operate(`attack(${player},${move},${wild})`);
         const dmg = Engine.lookup('D', `damage(${player},${move},${wild},D)`);
         const eff = Engine.lookup('L', `effectivenesslabel(${getMultiplier(player, move, wild)},L)`);
@@ -153,6 +165,7 @@ const Battle = (() => {
         if (Math.random() * 100 >= accuracy) {
           log(`${wild} used ${bestMove}... but it missed!`);
         } else {
+          lungeSprite(wild);
           Engine.operate(`attack(${wild},${bestMove},${player})`);
           const dmg = Engine.lookup('D', `damage(${wild},${bestMove},${player},D)`);
           log(`${wild} used ${bestMove}! (${dmg} dmg)`);
@@ -240,7 +253,8 @@ const Battle = (() => {
   function handleWin() {
     wins++;
     const wild = Engine.lookup('W', 'wildpokemon(W)');
-    log(`${wild} fainted! You win!`);
+    const wildLevel = parseInt(Engine.lookup('L', 'wildlevel(L)'));
+    log(`${wild} fainted!`);
     renderBattleState();
 
     // Clean up wild pokemon facts from LP
@@ -251,13 +265,24 @@ const Battle = (() => {
     if (Engine.check(`asleep(${wild})`))    Engine.operate(`clearwildsleep(${wild})`);
     Engine.operate('endbattle');
 
-    // Level up player
-    Engine.operate('levelup');
-    const newLevel = Engine.lookup('L', 'playerlevel(L)');
-    const player = Engine.lookup('P', 'playerpokemon(P)');
-    const hpLeft = Engine.lookup('H', `currenthp(${player},H)`);
-    const maxHp  = Engine.lookup('M', `maxhp(${player},M)`);
-    log(`${player} grew to level ${newLevel}! (${hpLeft}/${maxHp} HP)`);
+    // Gain XP equal to wild pokemon's level
+    Engine.operate(`gainxp(${wildLevel})`);
+
+    // Level up if threshold reached — loop in case of multiple level-ups
+    let leveled = false;
+    while (Engine.check('shouldlevelup')) {
+      Engine.operate('levelup');
+      leveled = true;
+    }
+
+    if (leveled) {
+      const newLevel = Engine.lookup('L', 'playerlevel(L)');
+      log(`Level up! Now level ${newLevel}.`);
+    } else {
+      const xp     = Engine.lookup('X', 'playerxp(X)');
+      const needed = Engine.lookup('N', 'xptonextlevel(N)');
+      log(`+${wildLevel} XP  (${xp}/${needed} to next level)`);
+    }
 
     setTimeout(() => {
       Game.showScreen('map');
@@ -283,7 +308,9 @@ const Battle = (() => {
     document.getElementById('player-name').textContent = `${player} Lv.${level}`;
     document.getElementById('player-hp-text').textContent = `${hp}/${maxhp}`;
     const pct = Math.max(0, Math.min(100, parseInt(hp) / parseInt(maxhp) * 100));
-    document.getElementById('player-hp-fill').style.width = pct + '%';
+    const playerFill = document.getElementById('player-hp-fill');
+    playerFill.style.width = pct + '%';
+    playerFill.style.background = pct > 50 ? '#3adb3a' : pct > 25 ? '#e2c93b' : '#e24444';
     const status = Engine.check(`burned(${player})`)    ? 'BRN' :
                    Engine.check(`paralyzed(${player})`) ? 'PAR' :
                    Engine.check(`asleep(${player})`)    ? 'SLP' : '';
@@ -297,7 +324,9 @@ const Battle = (() => {
     document.getElementById('wild-name').textContent = `${wild} Lv.${wildLevel}`;
     document.getElementById('wild-hp-text').textContent = `${wildHp}/${wildMaxhp}`;
     const pctWild = Math.max(0, Math.min(100, parseInt(wildHp) / parseInt(wildMaxhp) * 100));
-    document.getElementById('wild-hp-fill').style.width = pctWild + '%';
+    const wildFill = document.getElementById('wild-hp-fill');
+    wildFill.style.width = pctWild + '%';
+    wildFill.style.background = pctWild > 50 ? '#3adb3a' : pctWild > 25 ? '#e2c93b' : '#e24444';
     const wildStatus = Engine.check(`burned(${wild})`)   ? 'BRN' : 
     Engine.check(`paralyzed(${wild})`)? 'PAR' : Engine.check(`asleep(${wild})`)? 'SLP' : '';
     document.getElementById('wild-status').textContent = wildStatus;

@@ -85,14 +85,17 @@ Everything returns strings (LP has no types). Use `parseInt()` before arithmetic
 
 ## LP techniques demonstrated
 
-### 1. Recursive view definitions
-`reachable(C,R)` in `map_rules.lp` — base case (start cell) plus recursive step (reachable + adjacent). Demonstrates how LP can express transitive closure cleanly.
+### 1. Base relations vs. view definitions
+`pokemon.lp`, `typechart.lp`, `map.lp` define **base relations** — stored facts that are the source of truth. `battle_rules.lp` and `map_rules.lp` define **view relations** — derived facts computed on demand, never stored. `transitions.lp` defines **transition rules** that mutate the dataset. This three-layer architecture keeps logic separate from data and state management separate from both.
 
-### 2. Stratified negation
-`legalmove`, `typemultiplier`, `pokemontypemult` — use `~` (negation as failure) with proper stratification. For example, `typemultiplier` checks `~immune` and `~effective` before falling through to neutral, ensuring only one multiplier fires per pair.
+### 2. Recursive view definitions (transitive closure)
+`reachable(C,R)` in `map_rules.lp` — base case (start cell) plus recursive step. The evaluation engine computes the fixpoint by applying rules until no new facts appear. Demonstrates transitive closure in two rules.
 
-### 3. setofall for AI scoring
-The AI doesn't hardcode any strategy. It queries `aiscore(Move, Score)` which calls `damage(Wild, Move, Player, Score)` for each legal move, then JavaScript takes the argmax:
+### 3. Stratified negation
+`typemultiplier` uses three strata: immune fires first, effective second, resists third. The neutral rule fires only when all three fail. Guarantees exactly one multiplier per type pair.
+
+### 4. setofall as aggregate query
+The AI calls `aiscore(Move, Score)` (a view rule chaining into `legalmove` → `damage` → type multipliers), then JavaScript calls `setofall` to collect all move-score pairs and takes the argmax. No hardcoded strategy.
 ```javascript
 const scores = Engine.setofall2('M', 'S', 'aiscore(M,S)');
 const [bestMove] = scores.reduce(([bm,bs],[m,s]) =>
@@ -100,28 +103,68 @@ const [bestMove] = scores.reduce(([bm,bs],[m,s]) =>
 );
 ```
 
-### 4. Arithmetic via evaluate
-EpilogJS uses `evaluate(expr, val)` as a sentence predicate. Arithmetic must be in functional form — `plus()`, `minus()`, `times()`, `quotient()` — because the scanner absorbs infix `+`, `-`, `*`, `/` into symbol names. Example:
-```prolog
-evaluate(plus(quotient(times(BaseHP,2,Level),100),Level,10), MaxHP)
-```
-This is the Gen 1 HP formula: `(BaseHP × 2 × Level / 100) + Level + 10`.
-
 ### 5. Transition rules for state mutation
-All state changes use the `condition ==> delta` pattern. Removals use `~fact` in the delta (which triggers `compdrop`). Example — player movement:
+All state changes use the `condition ==> delta` pattern. Removals use `~fact` in the delta. Example — the attack transition queries the damage view rule inline in its own precondition, then atomically updates HP and PP:
 ```prolog
-playermove(C2,R2) & playerpos(C,R) ==>
-    ~playerpos(C,R) & playerpos(C2,R2) & visited(C,R)
+attack(Attacker,Move,Defender) &
+    damage(Attacker,Move,Defender,Dmg) &
+    currenthp(Defender,OldHP) & currentpp(Attacker,Move,OldPP) &
+    evaluate(max(0,minus(OldHP,Dmg)), ClampedHP) &
+    evaluate(minus(OldPP,1), NewPP)
+    ==>
+    ~currenthp(Defender,OldHP) & currenthp(Defender,ClampedHP) &
+    ~currentpp(Attacker,Move,OldPP) & currentpp(Attacker,Move,NewPP)
 ```
 
-### 6. Probabilistic fact selection
-Random spawning is split between JS and LP. JS rolls a number 1–100; LP resolves which Pokémon that maps to via bracket facts:
+### 6. XP-based leveling via view rules
+`xptonextlevel(Needed) :- playerlevel(L) & evaluate(times(L,5), Needed)` is a view rule that computes the XP threshold dynamically from the current level. `shouldlevelup` queries both `playerxp` and `xptonextlevel` to decide when to fire the `levelup` transition. JS loops while `shouldlevelup` is true to handle multi-level gains.
+
+### 7. STAB (Same Type Attack Bonus)
 ```prolog
-spawnresult(Pokemon) :-
-    playerterrain(T) & spawnroll(Roll) &
-    spawnbracketlo(T,Pokemon,Lo) & spawnbrackethi(T,Pokemon,Hi) &
-    leq(Lo,Roll) & leq(Roll,Hi)
+stabmult(Attacker, Move, 15) :- movetype(Move, T) & type(Attacker, T)
+stabmult(Attacker, Move, 10) :- movetype(Move, T) & ~type(Attacker, T)
 ```
+Scaled ×10 (15 = 1.5×, 10 = 1.0×) to stay in integer arithmetic throughout.
+
+### 8. Probabilistic fact selection
+JS rolls 1–100; LP resolves which Pokémon spawns via non-overlapping bracket facts covering exactly 1–100 per terrain type.
+
+---
+
+## Damage formula
+
+**Gen 1 official formula (Bulbapedia):**
+```
+Damage = floor(((2*Level/5 + 2) * Power * Atk / Def) / 50) + 2
+         × STAB × type_effectiveness
+```
+All divisions are truncated (floor). STAB is 1.5× if move type matches attacker type, else 1×.
+
+**Our LP implementation** (STAB and type scaled ×10 each, combined denominator 100):
+```prolog
+evaluate(plus(floor(quotient(times(2,Level),5)),2), LvlFactor) &
+evaluate(plus(floor(quotient(times(LvlFactor,Power,Atk),Def,50)),2), RawDmg) &
+evaluate(floor(quotient(times(RawDmg,Stab,CombMult),100)), FinalDmg)
+```
+
+**HP formula (Gen 1):**
+```
+MaxHP = floor(BaseHP × 2 × Level / 100) + Level + 10
+```
+
+---
+
+## Transition syntax note
+
+CS 151 Chapter 12 defines operation definitions using the `::` syntax:
+```
+action :: conditions ==> effects
+```
+EpilogJS does not implement this — `::` parses as `handler(action, conditions)`, and since `handler` is undefined, `compupdate` returns empty and no transitions fire. Our transitions use the Chapter 6 form instead, placing the action fact directly in the conditions:
+```prolog
+attack(Attacker,Move,Defender) & preconditions... ==> effects...
+```
+JS calls `Engine.operate('attack(...)')` which temporarily adds the action fact to the dataset, fires `compupdate`, then removes it.
 This keeps randomness in JS while letting LP own the probability distribution.
 
 ---

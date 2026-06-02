@@ -93,6 +93,39 @@ maxhp(Pokemon, MaxHP) :-
 %% Status:   0 damage
 %%==============================================================
 
+%%==============================================================
+%% ATTACKER LEVEL — determines who is attacking for level scaling
+%%==============================================================
+
+attackerlevel(Pokemon, Level) :-
+    playerpokemon(Pokemon) & playerlevel(Level)
+
+attackerlevel(Pokemon, Level) :-
+    wildpokemon(Pokemon) & wildlevel(Level)
+
+%%==============================================================
+%% STAB — Same Type Attack Bonus (1.5x if move type matches attacker type)
+%% Scaled x10: 15 = STAB, 10 = no STAB
+%%==============================================================
+
+stabmult(Attacker, Move, 15) :-
+    movetype(Move, MoveType) &
+    type(Attacker, MoveType)
+
+stabmult(Attacker, Move, 10) :-
+    movetype(Move, MoveType) &
+    ~type(Attacker, MoveType)
+
+%%==============================================================
+%% DAMAGE CALCULATION — Gen 1 formula
+%%
+%% Official formula: floor(((2*Level/5+2) * Power * Atk / Def) / 50) + 2
+%% then x STAB x type effectiveness
+%%
+%% All divisions truncated (floor). STAB and type are scaled x10 each,
+%% so the combined multiplier denominator is 100.
+%%==============================================================
+
 damage(Attacker, Move, Defender, 0) :-
     isstatus(Move)
 
@@ -103,8 +136,11 @@ damage(Attacker, Move, Defender, FinalDmg) :-
     currentattack(Attacker, Atk) &
     currentdefense(Defender, Def) &
     pokemontypemult(MoveType, Defender, CombMult) &
-    evaluate(floor(plus(quotient(times(2,Power,Atk),Def,5),2)), RawDmg) &
-    evaluate(floor(quotient(times(RawDmg,CombMult),10)), FinalDmg)
+    attackerlevel(Attacker, Level) &
+    stabmult(Attacker, Move, Stab) &
+    evaluate(plus(floor(quotient(times(2,Level),5)),2), LvlFactor) &
+    evaluate(plus(floor(quotient(times(LvlFactor,Power,Atk),Def,50)),2), RawDmg) &
+    evaluate(floor(quotient(times(RawDmg,Stab,CombMult),100)), FinalDmg)
 
 damage(Attacker, Move, Defender, FinalDmg) :-
     isspecial(Move) &
@@ -113,8 +149,11 @@ damage(Attacker, Move, Defender, FinalDmg) :-
     currentspecial(Attacker, AtkSpc) &
     currentspecial(Defender, DefSpc) &
     pokemontypemult(MoveType, Defender, CombMult) &
-    evaluate(floor(plus(quotient(times(2,Power,AtkSpc),DefSpc,5),2)), RawDmg) &
-    evaluate(floor(quotient(times(RawDmg,CombMult),10)), FinalDmg)
+    attackerlevel(Attacker, Level) &
+    stabmult(Attacker, Move, Stab) &
+    evaluate(plus(floor(quotient(times(2,Level),5)),2), LvlFactor) &
+    evaluate(plus(floor(quotient(times(LvlFactor,Power,AtkSpc),DefSpc,50)),2), RawDmg) &
+    evaluate(floor(quotient(times(RawDmg,Stab,CombMult),100)), FinalDmg)
 
 %%==============================================================
 %% LEGAL MOVE — knows the move AND has PP remaining AND not asleep
@@ -166,6 +205,21 @@ burndamage(Pokemon, BurnDmg) :-
     maxhp(Pokemon, MaxHP) &
     evaluate(floor(quotient(MaxHP,16)), Raw) &
     evaluate(max(1,Raw), BurnDmg)
+
+%%==============================================================
+%% XP AND LEVEL-UP RULES
+%% XP needed = playerlevel * 5
+%% shouldlevelup fires when accumulated XP reaches the threshold
+%%==============================================================
+
+xptonextlevel(Needed) :-
+    playerlevel(L) &
+    evaluate(times(L,5), Needed)
+
+shouldlevelup :-
+    playerxp(XP) &
+    xptonextlevel(Needed) &
+    leq(Needed,XP)
 
 %%==============================================================
 %% HEAL CHECK

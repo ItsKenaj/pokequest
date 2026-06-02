@@ -10,8 +10,8 @@ const MapScreen = (() => {
   function render() {
     const container = document.getElementById('grid-container');
     container.innerHTML = '';   // wipe the old grid before redrawing
-    container.style.gridTemplateColumns = `repeat(${gridSize}, 64px)`;
-    container.style.gridTemplateRows = `repeat(${gridSize}, 64px)`;
+    container.style.gridTemplateColumns = `repeat(${gridSize}, 80px)`;
+    container.style.gridTemplateRows = `repeat(${gridSize}, 80px)`;
 
     // Build the grid. For each cell, create a <div> and add
     // the right CSS classes so it looks correct.
@@ -31,7 +31,14 @@ const MapScreen = (() => {
       div.classList.add('cell');
       div.classList.add(`terrain-${terrain}`);
       if (visited) div.classList.add('visited');
-      if (isPlayer) div.classList.add('player');
+      if (isPlayer) {
+        div.classList.add('player');
+        const pokemon = Engine.lookup('P', 'playerpokemon(P)');
+        const img = document.createElement('img');
+        img.src = `https://img.pokemondb.net/sprites/black-white/normal/${pokemon}.png`;
+        img.style.cssText = 'width:128px;height:128px;object-fit:contain;image-rendering:pixelated;';
+        div.appendChild(img);
+      }
       if (isGoal) { div.classList.add('goal'); div.textContent = 'GOAL'; }
       if (isLegal) {
         div.classList.add('legal-move');
@@ -72,7 +79,7 @@ const MapScreen = (() => {
       // 5. Wild level: 4 below player ± 2, so early fights are winnable
       //    (at player level 10: wild is 6-8; scales up as player levels)
       const playerLevel = parseInt(Engine.lookup('L', 'playerlevel(L)'));
-      const wildLevel = Math.max(3, playerLevel - 4 + randInt(-2, 2));
+      const wildLevel = Math.max(3, playerLevel + randInt(-2, 2));
 
       // 6. Hand off to Battle — skip if spawn rolled a no-encounter bracket
       if (!wildSpecies || wildSpecies === 'none') {
@@ -96,10 +103,13 @@ const MapScreen = (() => {
     const maxhp = Engine.lookup('M', `maxhp(${pokemon},M)`);
     const level = Engine.lookup('L', 'playerlevel(L)');
     const heals = Engine.lookup('N', 'playerheals(N)');
-    const dist = Engine.lookup('D', 'distancetogoal(D)');
+    const dist   = Engine.lookup('D', 'distancetogoal(D)');
+    const xp     = Engine.lookup('X', 'playerxp(X)');
+    const needed = Engine.lookup('N', 'xptonextlevel(N)');
     document.getElementById('map-pokemon-name').textContent = pokemon;
     document.getElementById('map-hp').textContent = `${hp}/${maxhp}`;
     document.getElementById('map-level').textContent = `Lv.${level}`;
+    document.getElementById('map-xp').textContent = `XP ${xp ?? 0}/${needed ?? '?'}`;
     document.getElementById('heals-count').textContent = heals;
     document.getElementById('map-distance').textContent = `${dist} steps to goal`;
     const healBtn = document.getElementById('btn-map-heal');

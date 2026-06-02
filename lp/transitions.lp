@@ -18,6 +18,7 @@ startgame(Species) &
     ==>
     playerpokemon(Species) &
     playerlevel(10) &
+    playerxp(0) &
     playerheals(3) &
     playerpos(0,0) &
     currenthp(Species,StartHP) &
@@ -160,31 +161,44 @@ endbattle &
     ~currenthp(W,WHP) & ~currentattack(W,WAtk) &
     ~currentdefense(W,WDef) & ~currentspecial(W,WSpc) & ~currentspeed(W,WSpd)
 
+%%==============================================================
+%% GAINXP — add XP after a battle win
+%%==============================================================
+
+gainxp(Amount) &
+    playerxp(OldXP) &
+    evaluate(plus(OldXP,Amount), NewXP)
+    ==>
+    ~playerxp(OldXP) & playerxp(NewXP)
+
 clearwildpp(Wild,Move) & currentpp(Wild,Move,PP) ==> ~currentpp(Wild,Move,PP)
 clearwildstatus(Wild)   & burned(Wild)    ==> ~burned(Wild)
 clearwildparalysis(Wild)& paralyzed(Wild) ==> ~paralyzed(Wild)
 clearwildsleep(Wild)    & asleep(Wild)    ==> ~asleep(Wild)
 
 %%==============================================================
-%% LEVELUP — increment level, scale all stats, restore HP to new max
+%% LEVELUP — fires when shouldlevelup is true
+%% Stats scale, HP stays as-is, XP carries over remainder
 %%==============================================================
 
 levelup &
+    shouldlevelup &
     playerpokemon(P) & playerlevel(OldLvl) &
-    currenthp(P,OldHP) & currentattack(P,OldAtk) &
+    playerxp(OldXP) &
+    currentattack(P,OldAtk) &
     currentdefense(P,OldDef) & currentspecial(P,OldSpc) & currentspeed(P,OldSpd) &
-    basehp(P,BaseHP) & baseattack(P,BaseAtk) & basedefense(P,BaseDef) &
+    baseattack(P,BaseAtk) & basedefense(P,BaseDef) &
     basespecial(P,BaseSpc) & basespeed(P,BaseSpd) &
     evaluate(plus(OldLvl,1), NewLvl) &
-    evaluate(plus(quotient(times(BaseHP,2,NewLvl),100),NewLvl,10), NewMaxHP) &
+    evaluate(times(OldLvl,5), Threshold) &
+    evaluate(max(0,minus(OldXP,Threshold)), NewXP) &
     evaluate(plus(quotient(times(BaseAtk,2,NewLvl),100),5), NewAtk) &
     evaluate(plus(quotient(times(BaseDef,2,NewLvl),100),5), NewDef) &
     evaluate(plus(quotient(times(BaseSpc,2,NewLvl),100),5), NewSpc) &
-    evaluate(plus(quotient(times(BaseSpd,2,NewLvl),100),5), NewSpd) &
-    evaluate(max(OldHP,NewMaxHP), NewHP)
+    evaluate(plus(quotient(times(BaseSpd,2,NewLvl),100),5), NewSpd)
     ==>
     ~playerlevel(OldLvl) & playerlevel(NewLvl) &
-    ~currenthp(P,OldHP) & currenthp(P,NewHP) &
+    ~playerxp(OldXP) & playerxp(NewXP) &
     ~currentattack(P,OldAtk) & currentattack(P,NewAtk) &
     ~currentdefense(P,OldDef) & currentdefense(P,NewDef) &
     ~currentspecial(P,OldSpc) & currentspecial(P,NewSpc) &
