@@ -243,6 +243,16 @@ effectivenesslabel(10, normal)
 effectivenesslabel(20, supereffective)
 
 %%==============================================================
+%% TURN ORDER — player goes first if their speed >= wild speed
+%% Ties go to the player.
+%%==============================================================
+
+playergoesfirst :-
+    playerpokemon(P) & wildpokemon(W) &
+    currentspeed(P, PS) & currentspeed(W, WS) &
+    leq(WS, PS)
+
+%%==============================================================
 %% AI MOVE SCORING — score each legal move by expected damage
 %%==============================================================
 

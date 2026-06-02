@@ -98,7 +98,9 @@ spawnresult(Pokemon) :-
     spawnbracketlo(T, Pokemon, Lo) &
     spawnbrackethi(T, Pokemon, Hi) &
     leq(Lo,Roll) &
-    leq(Roll,Hi)
+    leq(Roll,Hi) &
+    playerpokemon(Player) &
+    distinct(Pokemon, Player)
 
 %%==============================================================
 %% DISTANCE TO GOAL (Manhattan distance)

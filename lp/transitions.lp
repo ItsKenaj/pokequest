@@ -68,19 +68,26 @@ startbattle(W,Lvl) &
     currentdefense(W,WDef) & currentspecial(W,WSpc) & currentspeed(W,WSpd)
 
 %%==============================================================
-%% ATTACK — deal damage and decrement PP
+%% ATTACK — decrement PP only
+%% JS queries damage view rule, applies random factor + crit in JS,
+%% then calls dealdamage(Defender, FinalAmount) for HP reduction.
 %%==============================================================
 
-attack(Attacker,Move,Defender) &
-    damage(Attacker,Move,Defender,Dmg) &
-    currenthp(Defender,OldHP) &
+attack(Attacker,Move) &
     currentpp(Attacker,Move,OldPP) &
-    evaluate(minus(OldHP,Dmg), NewHP) &
-    evaluate(max(0,NewHP), ClampedHP) &
     evaluate(minus(OldPP,1), NewPP)
     ==>
-    ~currenthp(Defender,OldHP) & currenthp(Defender,ClampedHP) &
     ~currentpp(Attacker,Move,OldPP) & currentpp(Attacker,Move,NewPP)
+
+%%==============================================================
+%% DEALDAMAGE — apply final damage to a pokemon's HP
+%%==============================================================
+
+dealdamage(Defender,Amount) &
+    currenthp(Defender,OldHP) &
+    evaluate(max(0,minus(OldHP,Amount)), NewHP)
+    ==>
+    ~currenthp(Defender,OldHP) & currenthp(Defender,NewHP)
 
 %%==============================================================
 %% STATUS MOVES

@@ -44,15 +44,20 @@ Static world knowledge that never changes at runtime — species stats, type cha
 
 **View rules** (`battle_rules.lp`, `map_rules.lp`):
 Derived facts computed on demand from the current state. These are the core LP showcase:
-- `damage(Attacker, Move, Defender, D)` — Gen 1 damage formula
+- `damage(Attacker, Move, Defender, D)` — Gen 1 damage formula (includes level scaling and STAB)
+- `attackerlevel(Pokemon, Level)` — resolves attacker's level for damage formula
+- `stabmult(Attacker, Move, Mult)` — 15 if move type matches attacker type, else 10 (×10 scale)
 - `pokemontypemult(AtkType, Defender, Mult)` — combined type multiplier (handles dual types)
 - `legalmove(Pokemon, Move)` — move is known, has PP, pokemon is not asleep
 - `aiscore(Move, Score)` — expected damage for each of the wild pokemon's legal moves
+- `playergoesfirst` — true when player's current speed ≥ wild's current speed
 - `legalplayermove(C, R)` — adjacent cells the player can move to
-- `spawnresult(Pokemon)` — which pokemon appears given a random roll
+- `spawnresult(Pokemon)` — which pokemon appears given a random roll (excludes player's species)
 - `wildencounteroccurs` — true if the encounter roll is within the terrain's encounter rate
 - `distancetogoal(D)` — Manhattan distance from player to goal
 - `battlewon` / `battlelost` / `canheal` / `fainted(P)` — battle outcome checks
+- `xptonextlevel(Needed)` — XP threshold = `playerlevel × 5`
+- `shouldlevelup` — true when `playerxp ≥ xptonextlevel`
 
 **Transition rules** (`transitions.lp`):
 State-mutating operations triggered by JS. Each transition:
@@ -60,12 +65,15 @@ State-mutating operations triggered by JS. Each transition:
 2. `compupdate` fires all matching transitions
 3. JS removes the action fact
 
-Key transitions: `startgame`, `startbattle`, `attack`, `usegrowl`, `useleer`, `applysleep`, `burntick`, `useheal`, `endbattle`, `levelup`, `playermove`.
+Key transitions: `startgame`, `startbattle`, `attack` (PP only), `dealdamage` (HP), `gainxp`, `levelup`, `usegrowl`, `useleer`, `applysleep`, `burntick`, `useheal`, `endbattle`, `playermove`.
+
+Note: `attack` only decrements PP. HP damage is applied by `dealdamage(Defender, Amount)` which JS calls after computing the final damage with random factor and crit multiplier (see JS section below).
 
 ### What lives in JS
 
-- **Randomness**: encounter dice rolls, spawn dice rolls, accuracy checks, wake-up rolls, paralysis rolls — LP cannot generate random numbers
-- **Turn ordering**: who goes first, sleep/paralysis resolution each turn
+- **Randomness**: encounter dice rolls, spawn dice rolls, accuracy checks, wake-up rolls, paralysis rolls, random damage factor, critical hit rolls — LP cannot generate random numbers
+- **Turn execution**: JS checks `playergoesfirst` from LP, then sequences turns accordingly. If wild is faster, AI goes first, then the player. Turn ORDER is decided by LP; turn EXECUTION is sequenced by JS async/await.
+- **Damage variance** (`applyVariance` in battle.js): after LP computes the deterministic base damage via the `damage` view rule, JS applies: (1) critical hit check — `Math.random() < basespeed / 512` — damage ×2 on crit; (2) random factor — `floor(baseDmg * roll / 255)` where roll is 217–255. Final damage is passed to `dealdamage` transition.
 - **Rendering**: all DOM manipulation — HP bars, move buttons, grid cells
 - **Screen transitions**: starter → map → battle → win/gameover
 
@@ -133,19 +141,45 @@ JS rolls 1–100; LP resolves which Pokémon spawns via non-overlapping bracket 
 
 ## Damage formula
 
-**Gen 1 official formula (Bulbapedia):**
-```
-Damage = floor(((2*Level/5 + 2) * Power * Atk / Def) / 50) + 2
-         × STAB × type_effectiveness
-```
-All divisions are truncated (floor). STAB is 1.5× if move type matches attacker type, else 1×.
+**Source:** Bulbapedia — https://bulbapedia.bulbagarden.net/wiki/Damage (Generation I section)
 
-**Our LP implementation** (STAB and type scaled ×10 each, combined denominator 100):
+**Gen 1 official formula:**
+```
+Damage = floor(((2×Level/5 + 2) × Power × A / D) / 50) + 2
+         × STAB × Type1 × Type2
+```
+
+Variable definitions:
+- `Level` — attacking Pokémon's level
+- `Power` — move's base power
+- `A` — attacker's effective Attack (physical) or Special (special)
+- `D` — defender's effective Defense (physical) or Special (special)
+- `STAB` — 1.5× if move type matches attacker's type, else 1×
+- `Type1`, `Type2` — type effectiveness per defending type (0×, 0.5×, 1×, 2×)
+
+All division is truncated integer division (floor at each step).
+
+**Our LP implementation:**
+
+To avoid floats entirely, STAB and type effectiveness are scaled ×10:
+- No STAB: `Stab = 10` (= 1.0×)
+- STAB: `Stab = 15` (= 1.5×)
+- Type immune/resists/neutral/super: `CombMult = 0/5/10/20`
+
+Combined denominator is 100 (10 × 10).
+
 ```prolog
-evaluate(plus(floor(quotient(times(2,Level),5)),2), LvlFactor) &
-evaluate(plus(floor(quotient(times(LvlFactor,Power,Atk),Def,50)),2), RawDmg) &
+%% Step 1: level factor = floor(2*Level/5) + 2
+evaluate(plus(floor(quotient(times(2,Level),5)),2), LvlFactor)
+
+%% Step 2: base damage = floor(LvlFactor * Power * Atk / Def / 50) + 2
+evaluate(plus(floor(quotient(times(LvlFactor,Power,Atk),Def,50)),2), RawDmg)
+
+%% Step 3: apply STAB and type (both ×10 scaled, divide by 100)
 evaluate(floor(quotient(times(RawDmg,Stab,CombMult),100)), FinalDmg)
 ```
+
+Omissions vs. authentic Gen 1: no random factor (217–255/255), no critical hits, no stat overflow handling (÷4 if A or D > 255). These are intentional simplifications.
 
 **HP formula (Gen 1):**
 ```

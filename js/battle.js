@@ -9,6 +9,20 @@ const Battle = (() => {
   let busy = false;
   let wins = 0;
 
+  // ── Damage helpers ────────────────────────────────────────
+  // Apply random factor (Gen 1: multiply by rand(217-255)/255)
+  // and critical hit (Gen 1: base speed / 512 crit chance, 2× damage on crit).
+  // Returns { finalDmg, crit }.
+  function applyVariance(baseDmg, attacker) {
+    if (!baseDmg || baseDmg === '0') return { finalDmg: 0, crit: false };
+    const base = parseFloat(baseDmg);
+    const baseSpeed = parseInt(Engine.lookup('S', `basespeed(${attacker},S)`)) || 45;
+    const crit = Math.random() < baseSpeed / 512;
+    const roll  = 217 + Math.floor(Math.random() * 39); // 217–255
+    const final = Math.floor(Math.floor(base * (crit ? 2 : 1)) * roll / 255);
+    return { finalDmg: Math.max(1, final), crit };
+  }
+
   function lungeSprite(pokemonName) {
     const wildName = Engine.lookup('W', 'wildpokemon(W)');
     const isWild = pokemonName === wildName;
@@ -54,16 +68,12 @@ const Battle = (() => {
     log(`A wild ${wildSpecies} appeared!`);
   }
 
-  // ── Player uses a move ────────────────────────────────────────
-  async function playerAttack(move) {
-    if (busy) return;
-    busy = true;
-    setActionsEnabled(false);
-
+  // ── Execute the player's action for their turn ───────────────
+  async function executePlayerTurn(move) {
     const player = Engine.lookup('P', 'playerpokemon(P)');
     const wild   = Engine.lookup('W', 'wildpokemon(W)');
+    if (!wild) return false;
 
-    // Handle status moves separately (growl, leer, hypnosis)
     const isStatus = Engine.check(`isstatus(${move})`);
     if (isStatus) {
       applyStatusMove(player, move, wild);
@@ -73,18 +83,20 @@ const Battle = (() => {
         log(`${player} used ${move}... but it missed!`);
       } else {
         lungeSprite(player);
-        Engine.operate(`attack(${player},${move},${wild})`);
-        const dmg = Engine.lookup('D', `damage(${player},${move},${wild},D)`);
+        const baseDmg = Engine.lookup('D', `damage(${player},${move},${wild},D)`);
+        const { finalDmg, crit } = applyVariance(baseDmg, player);
+        Engine.operate(`attack(${player},${move})`);
+        Engine.operate(`dealdamage(${wild},${finalDmg})`);
         const eff = Engine.lookup('L', `effectivenesslabel(${getMultiplier(player, move, wild)},L)`);
         const effLabel = (eff && eff !== 'normal') ? ` — ${eff}!` : '';
-        log(`${player} used ${move}! (${dmg} dmg${effLabel})`);
+        const critLabel = crit ? ' — critical hit!' : '';
+        log(`${player} used ${move}! (${finalDmg} dmg${effLabel}${critLabel})`);
         shakeSprite(wild);
       }
     }
     renderBattleState();
     await delay(600);
 
-    // Apply burn tick if player is burned
     if (Engine.check(`burned(${player})`)) {
       Engine.operate(`burntick(${player})`);
       log(`${player} is hurt by its burn!`);
@@ -92,15 +104,32 @@ const Battle = (() => {
       renderBattleState();
       await delay(500);
     }
+    return Engine.check('battlewon');
+  }
 
-    // Check if wild fainted
-    if (Engine.check('battlewon')) {
-      handleWin();
-      return;
+  // ── Player uses a move ────────────────────────────────────────
+  async function playerAttack(move) {
+    if (busy) return;
+    busy = true;
+    setActionsEnabled(false);
+
+    const playerFirst = Engine.check('playergoesfirst');
+
+    // Wild goes first if faster
+    if (!playerFirst) {
+      log('The wild pokemon moves first!');
+      await aiTurn();
+      if (Engine.check('battlelost')) return;
     }
 
-    // Wild pokemon's turn
-    await aiTurn();
+    const won = await executePlayerTurn(move);
+    if (won) { handleWin(); return; }
+
+    // Wild's turn (if player was faster)
+    if (playerFirst) {
+      await aiTurn();
+    }
+
     busy = false;
     setActionsEnabled(true);
   }
@@ -166,9 +195,12 @@ const Battle = (() => {
           log(`${wild} used ${bestMove}... but it missed!`);
         } else {
           lungeSprite(wild);
-          Engine.operate(`attack(${wild},${bestMove},${player})`);
-          const dmg = Engine.lookup('D', `damage(${wild},${bestMove},${player},D)`);
-          log(`${wild} used ${bestMove}! (${dmg} dmg)`);
+          const baseDmg = Engine.lookup('D', `damage(${wild},${bestMove},${player},D)`);
+          const { finalDmg, crit } = applyVariance(baseDmg, wild);
+          Engine.operate(`attack(${wild},${bestMove})`);
+          Engine.operate(`dealdamage(${player},${finalDmg})`);
+          const critLabel = crit ? ' — critical hit!' : '';
+          log(`${wild} used ${bestMove}! (${finalDmg} dmg${critLabel})`);
           shakeSprite(player);
         }
       }
