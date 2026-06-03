@@ -10,12 +10,56 @@ body { font-family: monospace; background: #1a1a2e; color: #eee; min-height: 100
                  justify-content: center; min-height: 100vh; padding: 1rem; }
 
 /* ── Starter screen ─────────────────────────────────────── */
-#starter-objective { max-width: 420px; margin: 1rem 0; padding: 1rem 1.2rem;
-                     background: #16213e; border-radius: 8px; line-height: 1.7;
-                     text-align: left; }
-#starter-objective p { margin: 0; font-size: 0.9rem; color: #ccc; }
-#starter-objective p + p { margin-top: 0.4rem; }
-#starter-options { display: flex; gap: 1rem; margin-top: 1rem; }
+#screen-starter { gap: 0.75rem; }
+
+#starter-info { max-width: 560px; background: #16213e; border-radius: 8px;
+                padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: 0.6rem; }
+#starter-info > p { font-size: 0.9rem; color: #ccc; margin: 0; }
+
+#quest-types-list { display: flex; flex-direction: column; gap: 0.25rem; }
+.quest-type-row { font-size: 0.82rem; color: #bbb; }
+.qt-label { display: inline-block; background: #e2b93b; color: #1a1a2e;
+            font-weight: bold; border-radius: 4px; padding: 0 0.4rem;
+            margin-right: 0.4rem; font-size: 0.78rem; }
+
+#terrain-tips { display: flex; flex-direction: column; gap: 0.3rem; }
+.terrain-row { display: flex; align-items: center; gap: 0.5rem;
+               padding: 0.25rem 0.5rem; border-radius: 4px; }
+.grass-tip { background: #2d6a2d; }
+.water-tip { background: #1a3a6e; }
+.cave-tip  { background: #4a3a2a; }
+.terrain-label { font-size: 0.75rem; white-space: nowrap; min-width: 105px; color: #fff; }
+.terrain-types { display: flex; flex-wrap: wrap; gap: 0.2rem; }
+
+#difficulty-selector { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.25rem; }
+#difficulty-selector span { font-size: 0.85rem; color: #aaa; }
+.diff-btn { padding: 0.3rem 0.9rem; font-size: 0.82rem;
+            background: #2a2a4e; color: #ccc; border: 1px solid #444; }
+.diff-btn:hover { background: #3a3a6e; color: #fff; }
+.diff-btn.diff-active { background: #e2b93b; color: #1a1a2e; border-color: #e2b93b; }
+#difficulty-info { font-size: 0.75rem; color: #999; max-width: 420px;
+                   text-align: center; line-height: 1.5; }
+
+.heal-tip { font-size: 0.82rem; color: #ccc; margin: 0 !important; }
+
+#choose-label { font-size: 0.9rem; color: #aaa; margin-top: 0.25rem; }
+
+#starter-options { display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center; }
+
+.starter-card { background: #16213e; border-radius: 8px; padding: 1rem 0.75rem;
+                display: flex; flex-direction: column; align-items: center;
+                gap: 0.4rem; min-width: 150px; max-width: 175px; }
+.starter-card img { width: 96px; height: 96px; image-rendering: pixelated; object-fit: contain; }
+.starter-card-random { justify-content: center; min-height: 200px; color: #aaa; }
+.starter-name { font-weight: bold; font-size: 0.95rem; }
+
+.type-row { display: flex; gap: 0.3rem; }
+.type-badge { padding: 0.1rem 0.45rem; border-radius: 10px; font-size: 0.7rem;
+              font-weight: bold; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.6); }
+
+.starter-eff { font-size: 0.73rem; color: #bbb; text-align: center; line-height: 1.6; }
+.eff-strong { color: #78C850; font-weight: bold; }
+.eff-weak   { color: #F08030; font-weight: bold; }
 
 /* ── Map screen ─────────────────────────────────────────── */
 #screen-map { justify-content: center; }
@@ -32,7 +76,7 @@ body { font-family: monospace; background: #1a1a2e; color: #eee; min-height: 100
 .cell.player   { outline: 3px solid yellow; }
 .cell.goal     { outline: 3px solid gold; background: #8b6914;
                  font-size: 0.7rem; font-weight: bold; color: gold; letter-spacing: 0.05em; }
-.cell.visited  { opacity: 0.6; }
+.cell.visited  { opacity: 0.75; }
 .cell.legal-move { cursor: pointer; outline: 2px solid white; }
 
 #map-footer { display: flex; align-items: center; gap: 1rem; padding: 0.4rem 0.75rem; }
@@ -107,6 +151,14 @@ body { font-family: monospace; background: #1a1a2e; color: #eee; min-height: 100
                   border-radius: 6px; flex-shrink: 0; }
 #move-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem;
                 margin-bottom: 0.4rem; }
+#battle-extra-actions { display: flex; gap: 0.4rem; }
+#battle-extra-actions button { flex: 1; }
+#btn-boost { background: #1a3a6e; color: #7af; }
+#btn-boost:hover:not(:disabled) { background: #2a5aae; color: #fff; }
+#btn-flee { background: #444; color: #ccc; }
+#btn-flee:hover:not(:disabled) { background: #666; color: #fff; }
+#btn-flee.flee-risky { background: #7a2a2a; color: #f99; }
+#btn-flee.flee-risky:hover:not(:disabled) { background: #e24444; color: #fff; }
 
 /* ── Buttons (generic) ──────────────────────────────────── */
 button { padding: 0.5rem 1rem; border: none; border-radius: 4px;

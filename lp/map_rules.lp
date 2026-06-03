@@ -114,11 +114,9 @@ distancetogoal(D) :-
     evaluate(plus(abs(DC),abs(DR)), D)
 
 %%==============================================================
-%% VISITED / UNVISITED
+%% TILE XP BONUS AT CURRENT POSITION
 %%==============================================================
 
-cellvisited(C, R) :- visited(C, R)
+currenttileexpbonus(B) :-
+    playerpos(C,R) & tileexpbonus(C,R,B)
 
-cellunvisited(C, R) :-
-    cell(C, R) &
-    ~visited(C, R)

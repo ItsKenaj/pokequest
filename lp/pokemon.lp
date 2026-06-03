@@ -63,7 +63,7 @@ type(geodude,rock)       type(geodude,ground)
 type(gastly,ghost)       type(gastly,poison)
 type(machop,fighting)
 type(psyduck,water)
-type(magnemite,electric) type(magnemite,steel)
+type(magnemite,electric)
 type(vulpix,fire)
 type(slowpoke,water)     type(slowpoke,psychic)
 type(seel,water)
@@ -136,3 +136,19 @@ learns(exeggcute,tackle)    learns(exeggcute,confusion)  learns(exeggcute,psychi
 learns(cubone,tackle)       learns(cubone,leer)          learns(cubone,earthquake)    learns(cubone,rockthrow)
 learns(goldeen,tackle)      learns(goldeen,watergun)     learns(goldeen,surf)         learns(goldeen,bubble)
 learns(staryu,tackle)       learns(staryu,watergun)      learns(staryu,surf)          learns(staryu,icebeam)
+
+%%==============================================================
+%% STAT STAGE MULTIPLIERS (×10 scale, stages 0–3)
+%% Used by effectiveatk view rule for Attack boost
+%%==============================================================
+
+stagemult(0,10) stagemult(1,20) stagemult(2,40)
+
+%%==============================================================
+%% STATUS EFFECT CHANCES (integer %, JS divides by 100)
+%%==============================================================
+
+wakeupchance(33)
+paralysischance(25)
+moveeffectchance(flamethrower,10)
+moveeffectchance(thunder,10)

@@ -10,6 +10,40 @@
 %% the scanner and do not evaluate correctly.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+
+%%==============================================================
+%% QUEST TYPES
+%% At game start, JS randomply picks one of three quest types and injects its parameters into the LP dataset as facts.
+%% The win scren only triggers when atgoal and questcomplete are both true.
+%%==============================================================
+questcomplete :-
+    questtype(hunt) & questtarget(T) &
+    defeatedinterrain(T, K) & questcount(N) & leq(N, K)
+
+questcomplete :-
+    questtype(level) & questcount(N) &
+    playerlevel(L) & leq(N, L)
+
+questcomplete :-
+    questtype(rampage) & questcount(N) &
+    totalwins(K) & leq(N, K)
+
+questcomplete :-
+    questtype(explore) & questcount(N) &
+    visitedcount(K) & leq(N, K)
+
+questprogress(K) :-
+    questtype(hunt) & questtarget(T) & defeatedinterrain(T, K)
+
+questprogress(K) :-
+    questtype(rampage) & totalwins(K)
+
+questprogress(L) :-
+    questtype(level) & playerlevel(L)
+
+questprogress(K) :-
+    questtype(explore) & visitedcount(K)
+
 %%==============================================================
 %% MOVE CATEGORY HELPERS
 %%==============================================================
@@ -77,13 +111,13 @@ maxhp(Pokemon, MaxHP) :-
     playerpokemon(Pokemon) &
     basehp(Pokemon, BaseHP) &
     playerlevel(Level) &
-    evaluate(plus(quotient(times(BaseHP,2,Level),100),Level,10), MaxHP)
+    evaluate(plus(floor(quotient(times(BaseHP,2,Level),100)),Level,10), MaxHP)
 
 maxhp(Pokemon, MaxHP) :-
     wildpokemon(Pokemon) &
     basehp(Pokemon, BaseHP) &
     wildlevel(Level) &
-    evaluate(plus(quotient(times(BaseHP,2,Level),100),Level,10), MaxHP)
+    evaluate(plus(floor(quotient(times(BaseHP,2,Level),100)),Level,10), MaxHP)
 
 %%==============================================================
 %% DAMAGE CALCULATION
@@ -92,6 +126,29 @@ maxhp(Pokemon, MaxHP) :-
 %% FinalDmg = RawDmg * CombMult / 10
 %% Status:   0 damage
 %%==============================================================
+
+%%==============================================================
+%% EFFECTIVE ATTACK — currentattack scaled by boost stage
+%% Physical damage uses this instead of currentattack directly.
+%% Stage 0 = ×1.0, Stage 1 = ×1.5, Stage 2 = ×2.0, Stage 3 = ×2.5
+%%==============================================================
+
+effectiveatk(Pokemon, EffAtk) :-
+    currentattack(Pokemon, Atk) &
+    attackstage(Pokemon, Stage) &
+    stagemult(Stage, Mult) &
+    evaluate(floor(quotient(times(Atk,Mult),10)), EffAtk)
+
+hasboostavail :-
+    playerboosts(N) & less(0,N)
+
+%%==============================================================
+%% BATTLE XP GAIN — wildlevel × xpmultiplier, computed in LP
+%%==============================================================
+
+battlexpgain(Gain) :-
+    wildlevel(WL) & xpmultiplier(M) &
+    evaluate(times(WL,M), Gain)
 
 %%==============================================================
 %% ATTACKER LEVEL — determines who is attacking for level scaling
@@ -133,7 +190,7 @@ damage(Attacker, Move, Defender, FinalDmg) :-
     isphysical(Move) &
     movepower(Move, Power) &
     movetype(Move, MoveType) &
-    currentattack(Attacker, Atk) &
+    effectiveatk(Attacker, Atk) &
     currentdefense(Defender, Def) &
     pokemontypemult(MoveType, Defender, CombMult) &
     attackerlevel(Attacker, Level) &
@@ -173,9 +230,6 @@ fainted(Pokemon) :-
     currenthp(Pokemon, HP) &
     leq(HP,0)
 
-alive(Pokemon) :-
-    ~fainted(Pokemon)
-
 battlewon :-
     wildpokemon(W) &
     fainted(W)
@@ -183,21 +237,6 @@ battlewon :-
 battlelost :-
     playerpokemon(P) &
     fainted(P)
-
-battleover :- battlewon
-battleover :- battlelost
-
-%%==============================================================
-%% STATUS CHECKS
-%%==============================================================
-
-hasburn(Pokemon)      :- burned(Pokemon)
-hasparalysis(Pokemon) :- paralyzed(Pokemon)
-hassleep(Pokemon)     :- asleep(Pokemon)
-
-anystatuseffect(Pokemon) :- burned(Pokemon)
-anystatuseffect(Pokemon) :- paralyzed(Pokemon)
-anystatuseffect(Pokemon) :- asleep(Pokemon)
 
 %% Burn end-of-turn damage: 1/16 max hp, minimum 1
 burndamage(Pokemon, BurnDmg) :-
@@ -214,7 +253,7 @@ burndamage(Pokemon, BurnDmg) :-
 
 xptonextlevel(Needed) :-
     playerlevel(L) &
-    evaluate(times(L,5), Needed)
+    evaluate(times(L,3), Needed)
 
 shouldlevelup :-
     playerxp(XP) &

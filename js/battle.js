@@ -8,6 +8,7 @@ const Battle = (() => {
 
   let busy = false;
   let wins = 0;
+  let escapeAttempts = 0;
 
   // ── Damage helpers ────────────────────────────────────────
   // Apply random factor (Gen 1: multiply by rand(217-255)/255)
@@ -48,6 +49,10 @@ const Battle = (() => {
   // ── Start a new battle ────────────────────────────────────────
   function start(wildSpecies, wildLevel) {
     busy = false;
+    escapeAttempts = 0;
+    // Reset player attack stage between battles
+    const playerName = Engine.lookup('P', 'playerpokemon(P)');
+    if (playerName) Engine.operate(`clearattackstage(${playerName})`);
     // 1. Fire startbattle operation — initializes wild pokemon stats in LP
     Engine.operate(`startbattle(${wildSpecies},${wildLevel})`);
 
@@ -65,7 +70,7 @@ const Battle = (() => {
     Game.showScreen('battle');
     document.getElementById('battle-log').innerHTML = '';
     renderBattleState();
-    log(`A wild ${wildSpecies} appeared!`);
+    log(`A wild ${wildSpecies} (Lv.${wildLevel}) appeared!`);
   }
 
   // ── Execute the player's action for their turn ───────────────
@@ -92,14 +97,26 @@ const Battle = (() => {
         const critLabel = crit ? ' — critical hit!' : '';
         log(`${player} used ${move}! (${finalDmg} dmg${effLabel}${critLabel})`);
         shakeSprite(wild);
+
+        const burnChance = parseInt(Engine.lookup('C', 'moveeffectchance(flamethrower,C)')) / 100;
+        const parMoveChance = parseInt(Engine.lookup('C', 'moveeffectchance(thunder,C)')) / 100;
+        if (move === 'flamethrower' && !Engine.check(`burned(${wild})`) && Math.random() < burnChance) {
+          Engine.operate(`applyburn(${wild})`);
+          log(`${wild} was burned!`);
+        }
+        if (move === 'thunder' && !Engine.check(`paralyzed(${wild})`) && Math.random() < parMoveChance) {
+          Engine.operate(`applyparalysis(${wild})`);
+          log(`${wild} was paralyzed!`);
+        }
       }
     }
     renderBattleState();
     await delay(600);
 
     if (Engine.check(`burned(${player})`)) {
+      const burnDmg = Engine.lookup('D', `burndamage(${player},D)`);
       Engine.operate(`burntick(${player})`);
-      log(`${player} is hurt by its burn!`);
+      log(`${player} is hurt by its burn! (-${burnDmg} HP)`);
       shakeSprite(player);
       renderBattleState();
       await delay(500);
@@ -145,7 +162,9 @@ const Battle = (() => {
     setActionsEnabled(false);
     const player = Engine.lookup('P', 'playerpokemon(P)');
     Engine.operate('useheal');
-    log(`${player} was healed to full HP!`);
+    const healedHp  = Engine.lookup('H', `currenthp(${player},H)`);
+    const healedMax = Engine.lookup('M', `maxhp(${player},M)`);
+    log(`${player} was healed to full HP! (${healedHp}/${healedMax})`);
     renderBattleState();
     await delay(400);
     busy = false;
@@ -157,9 +176,12 @@ const Battle = (() => {
     const wild = Engine.lookup('W', 'wildpokemon(W)');
     if (!wild) return; // battle already ended (should not happen with busy flag)
 
-    // Check if wild is asleep — wake up roll (33% chance each turn)
+    const wakeChance    = parseInt(Engine.lookup('C', 'wakeupchance(C)'))    / 100;
+    const parChance     = parseInt(Engine.lookup('C', 'paralysischance(C)')) / 100;
+
+    // Check if wild is asleep
     if (Engine.check(`asleep(${wild})`)) {
-      if (Math.random() < 0.33) {
+      if (Math.random() < wakeChance) {
         Engine.operate(`wakeup(${wild})`);
         log(`${wild} woke up!`);
         renderBattleState();
@@ -170,8 +192,8 @@ const Battle = (() => {
       }
     }
 
-    // Check paralysis — 25% chance to be fully paralyzed
-    if (Engine.check(`paralyzed(${wild})`) && Math.random() < 0.25) {
+    // Check paralysis
+    if (Engine.check(`paralyzed(${wild})`) && Math.random() < parChance) {
       log(`${wild} is fully paralyzed and can't move!`);
       renderBattleState();
       return;
@@ -199,9 +221,22 @@ const Battle = (() => {
           const { finalDmg, crit } = applyVariance(baseDmg, wild);
           Engine.operate(`attack(${wild},${bestMove})`);
           Engine.operate(`dealdamage(${player},${finalDmg})`);
+          const eff = Engine.lookup('L', `effectivenesslabel(${getMultiplier(wild, bestMove, player)},L)`);
+          const effLabel = (eff && eff !== 'normal') ? ` — ${eff}!` : '';
           const critLabel = crit ? ' — critical hit!' : '';
-          log(`${wild} used ${bestMove}! (${finalDmg} dmg${critLabel})`);
+          log(`${wild} used ${bestMove}! (${finalDmg} dmg${effLabel}${critLabel})`);
           shakeSprite(player);
+
+          const burnC = parseInt(Engine.lookup('C', 'moveeffectchance(flamethrower,C)')) / 100;
+          const parC  = parseInt(Engine.lookup('C', 'moveeffectchance(thunder,C)'))      / 100;
+          if (bestMove === 'flamethrower' && !Engine.check(`burned(${player})`) && Math.random() < burnC) {
+            Engine.operate(`applyburn(${player})`);
+            log(`${player} was burned!`);
+          }
+          if (bestMove === 'thunder' && !Engine.check(`paralyzed(${player})`) && Math.random() < parC) {
+            Engine.operate(`applyparalysis(${player})`);
+            log(`${player} was paralyzed!`);
+          }
         }
       }
     }
@@ -210,8 +245,9 @@ const Battle = (() => {
 
     // Apply burn tick to wild if burned
     if (Engine.check(`burned(${wild})`)) {
+      const burnDmg = Engine.lookup('D', `burndamage(${wild},D)`);
       Engine.operate(`burntick(${wild})`);
-      log(`${wild} is hurt by its burn!`);
+      log(`${wild} is hurt by its burn! (-${burnDmg} HP)`);
       shakeSprite(wild);
       renderBattleState();
       await delay(500);
@@ -265,8 +301,9 @@ const Battle = (() => {
     setActionsEnabled(false);
 
     const player = Engine.lookup('P', 'playerpokemon(P)');
+    const wakeChance = parseInt(Engine.lookup('C', 'wakeupchance(C)')) / 100;
     if (Engine.check(`asleep(${player})`)) {
-      if (Math.random() < 0.33) {
+      if (Math.random() < wakeChance) {
         Engine.operate(`wakeup(${player})`);
         log(`${player} woke up!`);
       } else {
@@ -286,6 +323,7 @@ const Battle = (() => {
     wins++;
     const wild = Engine.lookup('W', 'wildpokemon(W)');
     const wildLevel = parseInt(Engine.lookup('L', 'wildlevel(L)'));
+    const terrain = Engine.lookup('T', 'playerterrain(T)');
     log(`${wild} fainted!`);
     renderBattleState();
 
@@ -295,10 +333,16 @@ const Battle = (() => {
     if (Engine.check(`burned(${wild})`))    Engine.operate(`clearwildstatus(${wild})`);
     if (Engine.check(`paralyzed(${wild})`)) Engine.operate(`clearwildparalysis(${wild})`);
     if (Engine.check(`asleep(${wild})`))    Engine.operate(`clearwildsleep(${wild})`);
-    Engine.operate('endbattle');
 
-    // Gain XP equal to wild pokemon's level
-    Engine.operate(`gainxp(${wildLevel})`);
+    // Query XP gain before endbattle removes wildlevel fact
+    const xpGain = parseInt(Engine.lookup('G', 'battlexpgain(G)'));
+
+    // Update quest counters before endbattle removes wild facts
+    Engine.operate('incrementtotalwins');
+    if (terrain) Engine.operate(`incrementterrainkill(${terrain})`);
+
+    Engine.operate('endbattle');
+    Engine.operate(`gainxp(${xpGain})`);
 
     // Level up if threshold reached — loop in case of multiple level-ups
     let leveled = false;
@@ -309,11 +353,14 @@ const Battle = (() => {
 
     if (leveled) {
       const newLevel = Engine.lookup('L', 'playerlevel(L)');
-      log(`Level up! Now level ${newLevel}.`);
+      const player   = Engine.lookup('P', 'playerpokemon(P)');
+      const newHp    = Engine.lookup('H', `currenthp(${player},H)`);
+      const newMax   = Engine.lookup('M', `maxhp(${player},M)`);
+      log(`+${xpGain} XP — Level up! Now Lv.${newLevel}, HP restored (${newHp}/${newMax})!`);
     } else {
       const xp     = Engine.lookup('X', 'playerxp(X)');
       const needed = Engine.lookup('N', 'xptonextlevel(N)');
-      log(`+${wildLevel} XP  (${xp}/${needed} to next level)`);
+      log(`+${xpGain} XP  (${xp}/${needed} to next level)`);
     }
 
     setTimeout(() => {
@@ -321,6 +368,63 @@ const Battle = (() => {
       MapScreen.render();
       MapScreen.updateHeader();
     }, 1800);
+  }
+
+  // ── Use Attack Boost boost ────────────────────────────────────────
+  async function useBoost() {
+    if (busy) return;
+    if (!Engine.check('hasboostavail')) return;
+    busy = true;
+    setActionsEnabled(false);
+    const player = Engine.lookup('P', 'playerpokemon(P)');
+    Engine.operate(`boostattack(${player})`);
+    const stage = Engine.lookup('S', `attackstage(${player},S)`);
+    const mult = parseInt(Engine.lookup('M', `stagemult(${stage},M)`)) / 10;
+    log(`${player} used Attack Boost! (Attack ×${mult})`);
+    renderBattleState();
+    await delay(400);
+    busy = false;
+    setActionsEnabled(true);
+  }
+
+  // ── Flee attempt ──────────────────────────────────────────────
+  function fleeChance() {
+    const player = Engine.lookup('P', 'playerpokemon(P)');
+    const wild   = Engine.lookup('W', 'wildpokemon(W)');
+    const ps = parseInt(Engine.lookup('S', `currentspeed(${player},S)`)) || 1;
+    const ws = parseInt(Engine.lookup('S', `currentspeed(${wild},S)`))   || 1;
+    const F = Math.floor((ps * 150) / ws) + 30 * escapeAttempts;
+    return Math.min(1, F / 256);
+  }
+
+  async function flee() {
+    if (busy) return;
+    busy = true;
+    setActionsEnabled(false);
+
+    if (Math.random() < fleeChance()) {
+      const wild = Engine.lookup('W', 'wildpokemon(W)');
+      const wildMoves = Engine.setofall('M', `learns(${wild},M)`);
+      wildMoves.forEach(m => Engine.operate(`clearwildpp(${wild},${m})`));
+      if (Engine.check(`burned(${wild})`))    Engine.operate(`clearwildstatus(${wild})`);
+      if (Engine.check(`paralyzed(${wild})`)) Engine.operate(`clearwildparalysis(${wild})`);
+      if (Engine.check(`asleep(${wild})`))    Engine.operate(`clearwildsleep(${wild})`);
+      Engine.operate('endbattle');
+      log('Got away safely!');
+      setTimeout(() => {
+        Game.showScreen('map');
+        MapScreen.render();
+        MapScreen.updateHeader();
+      }, 800);
+    } else {
+      escapeAttempts++;
+      log("Couldn't flee! The wild pokémon attacks!");
+      await aiTurn();
+      if (!Engine.check('battlelost')) {
+        busy = false;
+        setActionsEnabled(true);
+      }
+    }
   }
 
   // ── Loss: player pokemon fainted ──────────────────────────────
@@ -386,11 +490,29 @@ const Battle = (() => {
       moveButtons.appendChild(btn);
     }
     // ── HEAL BUTTON ──
-    // enable/disable the heal button
     const heals = Engine.lookup('N', 'playerheals(N)');
     const healBtn = document.getElementById('btn-heal');
     healBtn.disabled = busy || !Engine.check('canheal');
     healBtn.textContent = `Heal (${heals} left)`;
+
+    // ── BOOST BUTTON ──
+    const boostBtn = document.getElementById('btn-boost');
+    if (boostBtn) {
+      const boosts   = Engine.lookup('N', 'playerboosts(N)') ?? '0';
+      const stage    = parseInt(Engine.lookup('S', `attackstage(${player},S)`)) || 0;
+      const available = Engine.check('hasboostavail');
+      boostBtn.disabled = busy || !available;
+      const stageMult = parseInt(Engine.lookup('M', `stagemult(${stage},M)`)) / 10;
+      boostBtn.textContent = `Attack Boost (${boosts} left) Atk ×${stageMult}`;
+    }
+
+    // ── FLEE BUTTON ──
+    const fleeBtn = document.getElementById('btn-flee');
+    const chance = fleeChance();
+    const risky  = chance < 0.5;
+    fleeBtn.disabled = busy;
+    fleeBtn.textContent = `Flee (${Math.round(chance * 100)}%)`;
+    fleeBtn.classList.toggle('flee-risky', risky);
   }
 
   // ── Helpers ───────────────────────────────────────────────────
@@ -414,6 +536,6 @@ const Battle = (() => {
     return parseInt(mult) || 10;
   }
 
-  return { start, playerAttack, useHeal, skipTurn, renderBattleState, getWins: () => wins };
+  return { start, playerAttack, useHeal, useBoost, skipTurn, flee, renderBattleState, getWins: () => wins };
 
 })();

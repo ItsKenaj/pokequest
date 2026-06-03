@@ -13,13 +13,42 @@
   ============================================================ -->
   <div id="screen-starter" class="screen active">
     <h1>PokéQuest</h1>
-    <div id="starter-objective">
-      <p>Pick your starter and reach the highlighted goal cell without fainting to win.</p>
-      <p>You have <strong>3 heals</strong> — use them on the map or mid-battle, free of charge.</p>
-      <p>Encounters happen as you walk; different terrain means different Pokémon.</p>
-      <p>Choose your moves wisely — type matchups can turn a fight instantly.</p>
+
+    <div id="starter-info">
+      <p>Navigate a randomly generated grid, complete your quest, and reach the GOAL without fainting.</p>
+
+      <div id="quest-types-list">
+        <div class="quest-type-row"><span class="qt-label">Terrain Hunt</span> Defeat N Pokémon in a specific terrain</div>
+        <div class="quest-type-row"><span class="qt-label">Level Target</span> Reach a target level before the goal</div>
+        <div class="quest-type-row"><span class="qt-label">Rampage</span> Defeat N wild Pokémon total</div>
+        <div class="quest-type-row"><span class="qt-label">Explorer</span> Take N steps on the map</div>
+      </div>
+
+      <div id="terrain-tips">
+        <div class="terrain-row grass-tip">
+          <span class="terrain-label" id="grass-label">Grass</span>
+          <div class="terrain-types" id="grass-types"></div>
+        </div>
+        <div class="terrain-row water-tip">
+          <span class="terrain-label" id="water-label">Water</span>
+          <div class="terrain-types" id="water-types"></div>
+        </div>
+        <div class="terrain-row cave-tip">
+          <span class="terrain-label" id="cave-label">Cave</span>
+          <div class="terrain-types" id="cave-types"></div>
+        </div>
+      </div>
     </div>
-    <p>Choose your starter:</p>
+
+    <div id="difficulty-selector">
+      <span>Difficulty:</span>
+      <button class="diff-btn diff-active" data-diff="easy">Easy</button>
+      <button class="diff-btn" data-diff="normal">Normal</button>
+      <button class="diff-btn" data-diff="hard">Hard</button>
+    </div>
+    <div id="difficulty-info"></div>
+
+    <p id="choose-label">Choose your starter:</p>
     <div id="starter-options"></div>
   </div>
 
@@ -34,7 +63,9 @@
       <span id="map-level"></span>
       <span id="map-xp"></span>
       <span id="map-heals">💊 Heals: <span id="heals-count">3</span></span>
+      <span id="map-quest-progress"></span>
     </div>
+    <div id="quest-description"></div>
 
     <!-- JS renders the grid from generated cell/terrain LP facts -->
     <div id="grid-container">
@@ -74,7 +105,11 @@
 
     <div id="battle-actions">
       <div id="move-buttons"></div>
-      <button id="btn-heal" onclick="Battle.useHeal()">Use Heal</button>
+      <div id="battle-extra-actions">
+        <button id="btn-heal" onclick="Battle.useHeal()">Use Heal</button>
+        <button id="btn-boost" onclick="Battle.useBoost()">Attack Boost</button>
+        <button id="btn-flee" onclick="Battle.flee()">Flee</button>
+      </div>
     </div>
 
   </div>

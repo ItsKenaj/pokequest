@@ -10,11 +10,11 @@ startgame(Species) &
     basehp(Species,BaseHP) & baseattack(Species,BaseAtk) &
     basedefense(Species,BaseDef) & basespecial(Species,BaseSpc) &
     basespeed(Species,BaseSpd) &
-    evaluate(plus(quotient(times(BaseHP,2,10),100),20), StartHP) &
-    evaluate(plus(quotient(times(BaseAtk,2,10),100),5), StartAtk) &
-    evaluate(plus(quotient(times(BaseDef,2,10),100),5), StartDef) &
-    evaluate(plus(quotient(times(BaseSpc,2,10),100),5), StartSpc) &
-    evaluate(plus(quotient(times(BaseSpd,2,10),100),5), StartSpd)
+    evaluate(plus(floor(quotient(times(BaseHP,2,10),100)),20), StartHP) &
+    evaluate(plus(floor(quotient(times(BaseAtk,2,10),100)),5), StartAtk) &
+    evaluate(plus(floor(quotient(times(BaseDef,2,10),100)),5), StartDef) &
+    evaluate(plus(floor(quotient(times(BaseSpc,2,10),100)),5), StartSpc) &
+    evaluate(plus(floor(quotient(times(BaseSpd,2,10),100)),5), StartSpd)
     ==>
     playerpokemon(Species) &
     playerlevel(10) &
@@ -25,7 +25,8 @@ startgame(Species) &
     currentattack(Species,StartAtk) &
     currentdefense(Species,StartDef) &
     currentspecial(Species,StartSpc) &
-    currentspeed(Species,StartSpd)
+    currentspeed(Species,StartSpd) &
+    attackstage(Species,0)
 
 %%==============================================================
 %% INITPP — initialize PP for one move
@@ -39,6 +40,14 @@ initpp(Pokemon,Move) & movepp(Move,MaxPP) ==> currentpp(Pokemon,Move,MaxPP)
 
 playermove(C2,R2) & playerpos(C,R) ==>
     ~playerpos(C,R) & playerpos(C2,R2) & visited(C,R)
+
+%%==============================================================
+%% CLAIM TILE XP — sets current cell's bonus to 0
+%% Uses playerpos so JS passes no coordinates.
+%%==============================================================
+
+claimtilexp & playerpos(C,R) & tileexpbonus(C,R,Old) & less(0,Old) ==>
+    ~tileexpbonus(C,R,Old) & tileexpbonus(C,R,0)
 
 %%==============================================================
 %% ENCOUNTER ROLL — transient facts for encounter/spawn checks
@@ -57,15 +66,16 @@ clearspawnroll & spawnroll(N) ==> ~spawnroll(N)
 startbattle(W,Lvl) &
     basehp(W,BaseHP) & baseattack(W,BaseAtk) &
     basedefense(W,BaseDef) & basespecial(W,BaseSpc) & basespeed(W,BaseSpd) &
-    evaluate(plus(quotient(times(BaseHP,2,Lvl),100),Lvl,10), WHP) &
-    evaluate(plus(quotient(times(BaseAtk,2,Lvl),100),5), WAtk) &
-    evaluate(plus(quotient(times(BaseDef,2,Lvl),100),5), WDef) &
-    evaluate(plus(quotient(times(BaseSpc,2,Lvl),100),5), WSpc) &
-    evaluate(plus(quotient(times(BaseSpd,2,Lvl),100),5), WSpd)
+    evaluate(plus(floor(quotient(times(BaseHP,2,Lvl),100)),Lvl,10), WHP) &
+    evaluate(plus(floor(quotient(times(BaseAtk,2,Lvl),100)),5), WAtk) &
+    evaluate(plus(floor(quotient(times(BaseDef,2,Lvl),100)),5), WDef) &
+    evaluate(plus(floor(quotient(times(BaseSpc,2,Lvl),100)),5), WSpc) &
+    evaluate(plus(floor(quotient(times(BaseSpd,2,Lvl),100)),5), WSpd)
     ==>
     wildpokemon(W) & wildlevel(Lvl) &
     currenthp(W,WHP) & currentattack(W,WAtk) &
-    currentdefense(W,WDef) & currentspecial(W,WSpc) & currentspeed(W,WSpd)
+    currentdefense(W,WDef) & currentspecial(W,WSpc) & currentspeed(W,WSpd) &
+    attackstage(W,0)
 
 %%==============================================================
 %% ATTACK — decrement PP only
@@ -178,6 +188,44 @@ gainxp(Amount) &
     ==>
     ~playerxp(OldXP) & playerxp(NewXP)
 
+%%==============================================================
+%% DIFFICULTY INIT
+%%==============================================================
+
+setheals(N) & playerheals(Old) ==> ~playerheals(Old) & playerheals(N)
+
+%%==============================================================
+%% STAT BOOST (X Attack)
+%%==============================================================
+
+boostattack(Pokemon) &
+    attackstage(Pokemon,Old) &
+    playerboosts(N) & less(0,N) &
+    evaluate(min(2,plus(Old,1)), New) &
+    evaluate(minus(N,1), NNew)
+    ==>
+    ~attackstage(Pokemon,Old) & attackstage(Pokemon,New) &
+    ~playerboosts(N) & playerboosts(NNew)
+
+clearattackstage(Pokemon) & attackstage(Pokemon,Old) ==>
+    ~attackstage(Pokemon,Old) & attackstage(Pokemon,0)
+
+%%==============================================================
+%% QUEST COUNTERS
+%%==============================================================
+
+incrementterrainkill(T) & defeatedinterrain(T,Old) &
+    evaluate(plus(Old,1),New)
+    ==> ~defeatedinterrain(T,Old) & defeatedinterrain(T,New)
+
+incrementtotalwins & totalwins(Old) &
+    evaluate(plus(Old,1),New)
+    ==> ~totalwins(Old) & totalwins(New)
+
+incrementvisits & visitedcount(Old) &
+    evaluate(plus(Old,1),New)
+    ==> ~visitedcount(Old) & visitedcount(New)
+
 clearwildpp(Wild,Move) & currentpp(Wild,Move,PP) ==> ~currentpp(Wild,Move,PP)
 clearwildstatus(Wild)   & burned(Wild)    ==> ~burned(Wild)
 clearwildparalysis(Wild)& paralyzed(Wild) ==> ~paralyzed(Wild)
@@ -192,20 +240,23 @@ levelup &
     shouldlevelup &
     playerpokemon(P) & playerlevel(OldLvl) &
     playerxp(OldXP) &
+    currenthp(P,OldHP) &
     currentattack(P,OldAtk) &
     currentdefense(P,OldDef) & currentspecial(P,OldSpc) & currentspeed(P,OldSpd) &
-    baseattack(P,BaseAtk) & basedefense(P,BaseDef) &
+    basehp(P,BaseHP) & baseattack(P,BaseAtk) & basedefense(P,BaseDef) &
     basespecial(P,BaseSpc) & basespeed(P,BaseSpd) &
     evaluate(plus(OldLvl,1), NewLvl) &
-    evaluate(times(OldLvl,5), Threshold) &
+    evaluate(times(OldLvl,3), Threshold) &
     evaluate(max(0,minus(OldXP,Threshold)), NewXP) &
-    evaluate(plus(quotient(times(BaseAtk,2,NewLvl),100),5), NewAtk) &
-    evaluate(plus(quotient(times(BaseDef,2,NewLvl),100),5), NewDef) &
-    evaluate(plus(quotient(times(BaseSpc,2,NewLvl),100),5), NewSpc) &
-    evaluate(plus(quotient(times(BaseSpd,2,NewLvl),100),5), NewSpd)
+    evaluate(plus(floor(quotient(times(BaseHP,2,NewLvl),100)),NewLvl,10), NewMaxHP) &
+    evaluate(plus(floor(quotient(times(BaseAtk,2,NewLvl),100)),5), NewAtk) &
+    evaluate(plus(floor(quotient(times(BaseDef,2,NewLvl),100)),5), NewDef) &
+    evaluate(plus(floor(quotient(times(BaseSpc,2,NewLvl),100)),5), NewSpc) &
+    evaluate(plus(floor(quotient(times(BaseSpd,2,NewLvl),100)),5), NewSpd)
     ==>
     ~playerlevel(OldLvl) & playerlevel(NewLvl) &
     ~playerxp(OldXP) & playerxp(NewXP) &
+    ~currenthp(P,OldHP) & currenthp(P,NewMaxHP) &
     ~currentattack(P,OldAtk) & currentattack(P,NewAtk) &
     ~currentdefense(P,OldDef) & currentdefense(P,NewDef) &
     ~currentspecial(P,OldSpc) & currentspecial(P,NewSpc) &

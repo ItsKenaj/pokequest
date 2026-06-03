@@ -54,12 +54,27 @@ const MapScreen = (() => {
 
   // ── Move player to (col, row) ──────────────────────────────────
   function movePlayer(col, row) {
-    // 1. Fire the playermove operation
+    // 1. Gate incrementvisits before the move changes visited facts
     Engine.operate(`playermove(${col},${row})`);
+    Engine.operate('incrementvisits');
+    const tileBonus = parseInt(Engine.lookup('B', 'currenttileexpbonus(B)')) || 0;
+    if (tileBonus > 0) {
+      Engine.operate('claimtilexp');
+      Engine.operate(`gainxp(${tileBonus})`);
+      while (Engine.check('shouldlevelup')) Engine.operate('levelup');
+    }
 
-    // 2. Check if player is at the goal
+    // 2. Check if player is at the goal — only win if quest is complete
     if (Engine.check('atgoal')) {
-      Game.triggerWin();
+      if (Engine.check('questcomplete')) {
+        Game.triggerWin();
+      } else {
+        const progress = Engine.lookup('K', 'questprogress(K)') ?? '0';
+        const needed   = Engine.lookup('N', 'questcount(N)') ?? '?';
+        showQuestReminder(`Quest incomplete! (${progress}/${needed}) — keep going.`);
+        render();
+        updateHeader();
+      }
       return;
     }
 
@@ -79,7 +94,9 @@ const MapScreen = (() => {
       // 5. Wild level: 4 below player ± 2, so early fights are winnable
       //    (at player level 10: wild is 6-8; scales up as player levels)
       const playerLevel = parseInt(Engine.lookup('L', 'playerlevel(L)'));
-      const wildLevel = Math.max(3, playerLevel + randInt(-2, 2));
+      const offLo = parseInt(Engine.lookup('L', 'wildleveloffsetlo(L)'));
+      const offHi = parseInt(Engine.lookup('H', 'wildleveloffsethi(H)'));
+      const wildLevel = Math.max(3, playerLevel + randInt(offLo, offHi));
 
       // 6. Hand off to Battle — skip if spawn rolled a no-encounter bracket
       if (!wildSpecies || wildSpecies === 'none') {
@@ -117,6 +134,14 @@ const MapScreen = (() => {
       healBtn.textContent = `Use Heal (${heals} left)`;
       healBtn.disabled = !Engine.check('canheal');
     }
+    const questEl = document.getElementById('map-quest-progress');
+    if (questEl) {
+      const qProgress = Engine.lookup('K', 'questprogress(K)') ?? '0';
+      const qCount    = Engine.lookup('N', 'questcount(N)') ?? '?';
+      const qDone     = Engine.check('questcomplete');
+      questEl.textContent = qDone ? 'Quest complete! Reach the GOAL.' : `Quest: ${qProgress}/${qCount}`;
+      questEl.style.color = qDone ? '#3adb3a' : '';
+    }
   }
 
   // ── Generate random terrain and inject into LP ────────────────
@@ -139,8 +164,19 @@ const MapScreen = (() => {
           ? 'grass'
           : pool[Math.floor(Math.random() * pool.length)];
         Engine.addFact(`terrain(${c},${r},${terrain})`);
+        Engine.addFact(`tileexpbonus(${c},${r},2)`);
       }
     }
+  }
+
+  // ── Flash a one-liner quest reminder in the header ───────────
+  function showQuestReminder(msg) {
+    const el = document.getElementById('map-quest-progress');
+    if (!el) return;
+    const prev = el.textContent;
+    el.textContent = msg;
+    el.style.color = '#e24444';
+    setTimeout(() => { el.textContent = prev; el.style.color = ''; }, 2500);
   }
 
   // ── Use a heal from the map screen ───────────────────────────
@@ -155,6 +191,6 @@ const MapScreen = (() => {
   function rollSpawnDie()     { return Math.floor(Math.random() * 100) + 1; }
   function randInt(min, max)  { return Math.floor(Math.random() * (max - min + 1)) + min; }
 
-  return { render, movePlayer, updateHeader, healPlayer, generateTerrain };
+  return { render, movePlayer, updateHeader, healPlayer, generateTerrain, getGridSize: () => gridSize };
 
 })();
