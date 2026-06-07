@@ -1,20 +1,7 @@
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%% POKEQUEST: Logic Battle Crawler — Combined Ruleset
-%% CS 151 — Logic Programming, Stanford
-%%
-%% Load order: pokemon.lp → typechart.lp → map.lp →
-%%             battle_rules.lp → map_rules.lp → transitions.lp
-%%
-%% EpilogJS syntax notes:
-%%   - Arithmetic uses functional form: plus(), minus(), times(), quotient()
-%%     (infix operators get absorbed into symbol names by the scanner)
-%%   - Comparisons use leq(A,B) for A<=B, less(A,B) for A<B, distinct(A,B) for A!=B
-%%   - Transitions use:  condition ==> ~removedFact & addedFact
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
+%%%% pokemon.lp %%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% POKEQUEST — Pokemon Dataset (Base Facts)
-%% All symbols fully lowercase (Epilog: uppercase = variable)
+%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 %%==============================================================
@@ -77,7 +64,7 @@ type(geodude,rock)       type(geodude,ground)
 type(gastly,ghost)       type(gastly,poison)
 type(machop,fighting)
 type(psyduck,water)
-type(magnemite,electric) type(magnemite,steel)
+type(magnemite,electric)
 type(vulpix,fire)
 type(slowpoke,water)     type(slowpoke,psychic)
 type(seel,water)
@@ -150,12 +137,30 @@ learns(exeggcute,tackle)    learns(exeggcute,confusion)  learns(exeggcute,psychi
 learns(cubone,tackle)       learns(cubone,leer)          learns(cubone,earthquake)    learns(cubone,rockthrow)
 learns(goldeen,tackle)      learns(goldeen,watergun)     learns(goldeen,surf)         learns(goldeen,bubble)
 learns(staryu,tackle)       learns(staryu,watergun)      learns(staryu,surf)          learns(staryu,icebeam)
+
+%%==============================================================
+%% STAT STAGE MULTIPLIERS (×10 scale, stages 0–3)
+%% Used by effectiveatk view rule for Attack boost
+%%==============================================================
+
+stagemult(0,10) stagemult(1,20) stagemult(2,40)
+
+%%==============================================================
+%% STATUS EFFECT CHANCES (integer %, JS divides by 100)
+%%==============================================================
+
+wakeupchance(33)
+paralysischance(25)
+moveeffectchance(flamethrower,10)
+moveeffectchance(thunder,10)
+
+%%%% typechart.lp %%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% POKEQUEST — Type Chart (Gen 1)
 %%
 %% effective(AtkType, DefType)  =>  2x
-%% resists(DefType, AtkType)    =>  0.5x  (note arg order: defender first)
-%% immune(DefType, AtkType)     =>  0x    (note arg order: defender first)
+%% resists(DefType, AtkType)    =>  0.5x
+%% immune(DefType, AtkType)     =>  0x
 %%
 %% Neutral (1x) is the default — no fact needed.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -191,9 +196,6 @@ resists(rock,normal)      resists(rock,fire)        resists(rock,poison)    resi
 resists(ghost,poison)     resists(ghost,bug)
 resists(bug,fighting)     resists(bug,ground)       resists(bug,grass)
 resists(dragon,fire)      resists(dragon,water)     resists(dragon,electric) resists(dragon,grass)
-resists(steel,normal)     resists(steel,grass)      resists(steel,ice)      resists(steel,flying)
-resists(steel,psychic)    resists(steel,bug)        resists(steel,rock)     resists(steel,ghost)
-resists(steel,steel)      resists(steel,poison)
 
 %% IMMUNE (0x) — immune(DefenderType, AttackerType)
 immune(normal,ghost)
@@ -201,42 +203,41 @@ immune(ground,electric)
 immune(flying,ground)
 immune(ghost,normal)
 immune(ghost,fighting)
-immune(steel,poison)
+%%%% map.lp %%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% POKEQUEST — Map Dataset
-%% 5x5 grid, terrain, encounter rates, spawn brackets
+%% Dynamic grid, terrain, encounter rates, spawn brackets
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 %%==============================================================
 %% GRID CELLS
 %%==============================================================
 
-cell(0,0)  cell(1,0)  cell(2,0)  cell(3,0)  cell(4,0)
-cell(0,1)  cell(1,1)  cell(2,1)  cell(3,1)  cell(4,1)
-cell(0,2)  cell(1,2)  cell(2,2)  cell(3,2)  cell(4,2)
-cell(0,3)  cell(1,3)  cell(2,3)  cell(3,3)  cell(4,3)
-cell(0,4)  cell(1,4)  cell(2,4)  cell(3,4)  cell(4,4)
-
-startcell(0,0)
-goalcell(4,4)
+%% Generated randomly by JS at game start via Engine.addFact().
+%% cell(col, row), startcell(col, row), and goalcell(col, row)
+%% are based on a random grid size from 4 to 8 inclusive.
 
 %%==============================================================
 %% TERRAIN
+%% Generated randomly by JS at game start via Engine.addFact().
+%% terrain(col, row, type) — type is grass | water | cave
+%% Start cell (0,0) and the goal cell are always grass.
 %%==============================================================
 
-terrain(0,0,grass)  terrain(1,0,grass)  terrain(2,0,grass)  terrain(3,0,water)  terrain(4,0,water)
-terrain(0,1,grass)  terrain(1,1,grass)  terrain(2,1,cave)   terrain(3,1,water)  terrain(4,1,water)
-terrain(0,2,cave)   terrain(1,2,cave)   terrain(2,2,cave)   terrain(3,2,cave)   terrain(4,2,grass)
-terrain(0,3,water)  terrain(1,3,water)  terrain(2,3,grass)  terrain(3,3,grass)  terrain(4,3,grass)
-terrain(0,4,water)  terrain(1,4,water)  terrain(2,4,grass)  terrain(3,4,grass)  terrain(4,4,grass)
+%%==============================================================
+%% TILE XP BONUS — XP awarded for stepping on a new (unvisited) cell
+%%==============================================================
+
+%% tileexpbonus(C,R,N) — initialized to 2 per cell by JS at game start.
+%% Set to 0 via claimtilexp transition on first visit. Injected dynamically.
 
 %%==============================================================
 %% ENCOUNTER RATES (out of 100)
+%% Injected dynamically by JS at game start based on difficulty.
+%% Easy: grass=20 water=12 cave=30
+%% Normal: grass=30 water=20 cave=45
+%% Hard: grass=40 water=28 cave=55
 %%==============================================================
-
-encounterrate(grass, 30)
-encounterrate(water, 20)
-encounterrate(cave,  45)
 
 %%==============================================================
 %% SPAWN WEIGHT TABLE (for reference)
@@ -260,7 +261,8 @@ spawnbracketlo(grass, exeggcute, 60)   spawnbrackethi(grass, exeggcute, 72)
 spawnbracketlo(grass, vulpix,    73)   spawnbrackethi(grass, vulpix,    82)
 spawnbracketlo(grass, cubone,    83)   spawnbrackethi(grass, cubone,    91)
 spawnbracketlo(grass, drowzee,   92)   spawnbrackethi(grass, drowzee,   96)
-spawnbracketlo(grass, bulbasaur, 97)   spawnbrackethi(grass, bulbasaur,100)
+spawnbracketlo(grass, pikachu,   97)   spawnbrackethi(grass, pikachu,   99)
+spawnbracketlo(grass, bulbasaur,100)   spawnbrackethi(grass, bulbasaur,100)
 
 %% WATER (total = 100)
 spawnbracketlo(water, none,       1)   spawnbrackethi(water, none,      15)
@@ -269,7 +271,8 @@ spawnbracketlo(water, psyduck,   42)   spawnbrackethi(water, psyduck,   58)
 spawnbracketlo(water, staryu,    59)   spawnbrackethi(water, staryu,    75)
 spawnbracketlo(water, seel,      76)   spawnbrackethi(water, seel,      88)
 spawnbracketlo(water, krabby,    89)   spawnbrackethi(water, krabby,    96)
-spawnbracketlo(water, squirtle,  97)   spawnbrackethi(water, squirtle, 100)
+spawnbracketlo(water, slowpoke,  97)   spawnbrackethi(water, slowpoke,  99)
+spawnbracketlo(water, squirtle, 100)   spawnbrackethi(water, squirtle, 100)
 
 %% CAVE (total = 100)
 spawnbracketlo(cave, none,        1)   spawnbrackethi(cave, none,        5)
@@ -277,225 +280,10 @@ spawnbracketlo(cave, geodude,     6)   spawnbrackethi(cave, geodude,    38)
 spawnbracketlo(cave, machop,     39)   spawnbrackethi(cave, machop,     57)
 spawnbracketlo(cave, gastly,     58)   spawnbrackethi(cave, gastly,     76)
 spawnbracketlo(cave, cubone,     77)   spawnbrackethi(cave, cubone,     90)
-spawnbracketlo(cave, drowzee,    91)   spawnbrackethi(cave, drowzee,   100)
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%% POKEQUEST — Battle View Definitions
-%%
-%% No floats — type multipliers are scaled x10
-%% (immune=0, resists=5, neutral=10, super=20).
-%%
-%% EpilogJS requires functional arithmetic throughout:
-%% plus(A,B), minus(A,B), times(A,B,...), quotient(A,B,...)
-%% Infix operators (+,-,*,/) are absorbed into symbol names by
-%% the scanner and do not evaluate correctly.
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+spawnbracketlo(cave, drowzee,    91)   spawnbrackethi(cave, drowzee,    97)
+spawnbracketlo(cave, magnemite,  98)   spawnbrackethi(cave, magnemite, 100)
 
-%%==============================================================
-%% MOVE CATEGORY HELPERS
-%%==============================================================
-
-isphysical(Move) :- movecategory(Move, physical)
-isspecial(Move)  :- movecategory(Move, special)
-isstatus(Move)   :- movecategory(Move, status)
-
-%%==============================================================
-%% DUAL TYPE HELPER
-%%==============================================================
-
-dualtype(Pokemon) :-
-    type(Pokemon, T1) &
-    type(Pokemon, T2) &
-    distinct(T1, T2)
-
-%%==============================================================
-%% TYPE MULTIPLIER (per defending type, scaled x10)
-%% Stratification: immune > effective > resists > neutral
-%%==============================================================
-
-typemultiplier(AtkType, DefType, 0) :-
-    immune(DefType, AtkType)
-
-typemultiplier(AtkType, DefType, 20) :-
-    ~immune(DefType, AtkType) &
-    effective(AtkType, DefType)
-
-typemultiplier(AtkType, DefType, 5) :-
-    ~immune(DefType, AtkType) &
-    ~effective(AtkType, DefType) &
-    resists(DefType, AtkType)
-
-typemultiplier(AtkType, DefType, 10) :-
-    ~immune(DefType, AtkType) &
-    ~effective(AtkType, DefType) &
-    ~resists(DefType, AtkType)
-
-%%==============================================================
-%% COMBINED TYPE MULTIPLIER vs a POKEMON
-%% Single-type: CombinedMult = per-type mult
-%% Dual-type:   CombinedMult = M1 * M2 / 10  (stays in x10 scale)
-%%==============================================================
-
-pokemontypemult(AtkType, Defender, Mult) :-
-    ~dualtype(Defender) &
-    type(Defender, T1) &
-    typemultiplier(AtkType, T1, Mult)
-
-pokemontypemult(AtkType, Defender, CombMult) :-
-    dualtype(Defender) &
-    type(Defender, T1) &
-    type(Defender, T2) &
-    distinct(T1, T2) &
-    typemultiplier(AtkType, T1, M1) &
-    typemultiplier(AtkType, T2, M2) &
-    evaluate(quotient(times(M1,M2),10), CombMult) &
-    ~type(Defender, T3) & distinct(T3,T1) & distinct(T3,T2)
-
-%%==============================================================
-%% MAX HP — Gen 1 formula: (BaseHP * 2 * Level / 100) + Level + 10
-%%==============================================================
-
-maxhp(Pokemon, MaxHP) :-
-    playerpokemon(Pokemon) &
-    basehp(Pokemon, BaseHP) &
-    playerlevel(Level) &
-    evaluate(plus(quotient(times(BaseHP,2,Level),100),Level,10), MaxHP)
-
-maxhp(Pokemon, MaxHP) :-
-    wildpokemon(Pokemon) &
-    basehp(Pokemon, BaseHP) &
-    wildlevel(Level) &
-    evaluate(plus(quotient(times(BaseHP,2,Level),100),Level,10), MaxHP)
-
-%%==============================================================
-%% DAMAGE CALCULATION
-%% Physical: RawDmg = (2 * Power * Atk / Def / 5) + 2
-%% Special:  RawDmg = (2 * Power * AtkSpc / DefSpc / 5) + 2
-%% FinalDmg = RawDmg * CombMult / 10
-%% Status:   0 damage
-%%==============================================================
-
-damage(Attacker, Move, Defender, 0) :-
-    isstatus(Move)
-
-damage(Attacker, Move, Defender, FinalDmg) :-
-    isphysical(Move) &
-    movepower(Move, Power) &
-    movetype(Move, MoveType) &
-    currentattack(Attacker, Atk) &
-    currentdefense(Defender, Def) &
-    pokemontypemult(MoveType, Defender, CombMult) &
-    evaluate(plus(quotient(times(2,Power,Atk),Def,5),2), RawDmg) &
-    evaluate(quotient(times(RawDmg,CombMult),10), FinalDmg)
-
-damage(Attacker, Move, Defender, FinalDmg) :-
-    isspecial(Move) &
-    movepower(Move, Power) &
-    movetype(Move, MoveType) &
-    currentspecial(Attacker, AtkSpc) &
-    currentspecial(Defender, DefSpc) &
-    pokemontypemult(MoveType, Defender, CombMult) &
-    evaluate(plus(quotient(times(2,Power,AtkSpc),DefSpc,5),2), RawDmg) &
-    evaluate(quotient(times(RawDmg,CombMult),10), FinalDmg)
-
-%%==============================================================
-%% LEGAL MOVE — knows the move AND has PP remaining AND not asleep
-%%==============================================================
-
-legalmove(Pokemon, Move) :-
-    learns(Pokemon, Move) &
-    currentpp(Pokemon, Move, PP) &
-    less(0,PP) &
-    ~asleep(Pokemon)
-
-%%==============================================================
-%% FAINT AND BATTLE OUTCOME
-%%==============================================================
-
-fainted(Pokemon) :-
-    currenthp(Pokemon, HP) &
-    leq(HP,0)
-
-alive(Pokemon) :-
-    ~fainted(Pokemon)
-
-battlewon :-
-    wildpokemon(W) &
-    fainted(W)
-
-battlelost :-
-    playerpokemon(P) &
-    fainted(P)
-
-battleover :- battlewon
-battleover :- battlelost
-
-%%==============================================================
-%% STATUS CHECKS
-%%==============================================================
-
-hasburn(Pokemon)      :- burned(Pokemon)
-hasparalysis(Pokemon) :- paralyzed(Pokemon)
-hassleep(Pokemon)     :- asleep(Pokemon)
-
-anystatuseffect(Pokemon) :- burned(Pokemon)
-anystatuseffect(Pokemon) :- paralyzed(Pokemon)
-anystatuseffect(Pokemon) :- asleep(Pokemon)
-
-%% Burn end-of-turn damage: 1/16 max hp, minimum 1
-burndamage(Pokemon, BurnDmg) :-
-    burned(Pokemon) &
-    maxhp(Pokemon, MaxHP) &
-    evaluate(quotient(MaxHP,16), Raw) &
-    evaluate(max(1,Raw), BurnDmg)
-
-%%==============================================================
-%% HEAL CHECK
-%%==============================================================
-
-canheal :-
-    playerheals(N) &
-    less(0,N) &
-    playerpokemon(P) &
-    currenthp(P, HP) &
-    maxhp(P, MaxHP) &
-    less(HP,MaxHP)
-
-%%==============================================================
-%% EFFECTIVENESS LABEL (for display)
-%%==============================================================
-
-effectivenesslabel(0,  immune)
-effectivenesslabel(5,  notveryeffective)
-effectivenesslabel(10, normal)
-effectivenesslabel(20, supereffective)
-
-%%==============================================================
-%% AI MOVE SCORING — score each legal move by expected damage
-%%==============================================================
-
-aiscore(Move, Score) :-
-    wildpokemon(W) &
-    playerpokemon(P) &
-    legalmove(W, Move) &
-    damage(W, Move, P, Score)
-
-playermovescore(Move, Score) :-
-    playerpokemon(P) &
-    wildpokemon(W) &
-    legalmove(P, Move) &
-    damage(P, Move, W, Score)
-
-%%==============================================================
-%% LEGAL MOVE COLLECTIONS (for JS to query)
-%%==============================================================
-
-wildlegalmoves(Move) :-
-    wildpokemon(W) &
-    legalmove(W, Move)
-
-playerlegalmoves(Move) :-
-    playerpokemon(P) &
-    legalmove(P, Move)
+%%%% map_rules.lp %%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% POKEQUEST — Map / Grid View Definitions
 %%
@@ -596,7 +384,9 @@ spawnresult(Pokemon) :-
     spawnbracketlo(T, Pokemon, Lo) &
     spawnbrackethi(T, Pokemon, Hi) &
     leq(Lo,Roll) &
-    leq(Roll,Hi)
+    leq(Roll,Hi) &
+    playerpokemon(Player) &
+    distinct(Pokemon, Player)
 
 %%==============================================================
 %% DISTANCE TO GOAL (Manhattan distance)
@@ -610,51 +400,373 @@ distancetogoal(D) :-
     evaluate(plus(abs(DC),abs(DR)), D)
 
 %%==============================================================
-%% VISITED / UNVISITED
+%% TILE XP BONUS AT CURRENT POSITION
 %%==============================================================
 
-cellvisited(C, R) :- visited(C, R)
+currenttileexpbonus(B) :-
+    playerpos(C,R) & tileexpbonus(C,R,B)
 
-cellunvisited(C, R) :-
-    cell(C, R) &
-    ~visited(C, R)
+
+%%%% battle_rules.lp %%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% POKEQUEST — Battle View Definitions
+%%
+%% No floats — type multipliers are scaled x10
+%% (immune=0, resists=5, neutral=10, super=20).
+%%
+%% EpilogJS requires functional arithmetic throughout:
+%% plus(A,B), minus(A,B), times(A,B,...), quotient(A,B,...)
+%% Infix operators (+,-,*,/) are absorbed into symbol names by
+%% the scanner and do not evaluate correctly.
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+%%==============================================================
+%% QUEST TYPES
+%% At game start, JS randomply picks one of three quest types and injects its parameters into the LP dataset as facts.
+%% The win scren only triggers when atgoal and questcomplete are both true.
+%%==============================================================
+questcomplete :-
+    questtype(hunt) & questtarget(T) &
+    defeatedinterrain(T, K) & questcount(N) & leq(N, K)
+
+questcomplete :-
+    questtype(level) & questcount(N) &
+    playerlevel(L) & leq(N, L)
+
+questcomplete :-
+    questtype(rampage) & questcount(N) &
+    totalwins(K) & leq(N, K)
+
+questcomplete :-
+    questtype(explore) & questcount(N) &
+    visitedcount(K) & leq(N, K)
+
+questprogress(K) :-
+    questtype(hunt) & questtarget(T) & defeatedinterrain(T, K)
+
+questprogress(K) :-
+    questtype(rampage) & totalwins(K)
+
+questprogress(L) :-
+    questtype(level) & playerlevel(L)
+
+questprogress(K) :-
+    questtype(explore) & visitedcount(K)
+
+%%==============================================================
+%% MOVE CATEGORY HELPERS
+%%==============================================================
+
+isphysical(Move) :- movecategory(Move, physical)
+isspecial(Move)  :- movecategory(Move, special)
+isstatus(Move)   :- movecategory(Move, status)
+
+%%==============================================================
+%% DUAL TYPE HELPER
+%%==============================================================
+
+dualtype(Pokemon) :-
+    type(Pokemon, T1) &
+    type(Pokemon, T2) &
+    distinct(T1, T2)
+
+%%==============================================================
+%% TYPE MULTIPLIER (per defending type, scaled x10)
+%% Stratification: immune > effective > resists > neutral
+%%==============================================================
+
+typemultiplier(AtkType, DefType, 0) :-
+    immune(DefType, AtkType)
+
+typemultiplier(AtkType, DefType, 20) :-
+    ~immune(DefType, AtkType) &
+    effective(AtkType, DefType)
+
+typemultiplier(AtkType, DefType, 5) :-
+    ~immune(DefType, AtkType) &
+    ~effective(AtkType, DefType) &
+    resists(DefType, AtkType)
+
+typemultiplier(AtkType, DefType, 10) :-
+    ~immune(DefType, AtkType) &
+    ~effective(AtkType, DefType) &
+    ~resists(DefType, AtkType)
+
+%%==============================================================
+%% COMBINED TYPE MULTIPLIER vs a POKEMON
+%% Single-type: CombinedMult = per-type mult
+%% Dual-type:   CombinedMult = M1 * M2 / 10  (stays in x10 scale)
+%%==============================================================
+
+pokemontypemult(AtkType, Defender, Mult) :-
+    ~dualtype(Defender) &
+    type(Defender, T1) &
+    typemultiplier(AtkType, T1, Mult)
+
+pokemontypemult(AtkType, Defender, CombMult) :-
+    dualtype(Defender) &
+    type(Defender, T1) &
+    type(Defender, T2) &
+    distinct(T1, T2) &
+    typemultiplier(AtkType, T1, M1) &
+    typemultiplier(AtkType, T2, M2) &
+    evaluate(floor(quotient(times(M1,M2),10)), CombMult)
+
+%%==============================================================
+%% MAX HP — Gen 1 formula: (BaseHP * 2 * Level / 100) + Level + 10
+%%==============================================================
+
+maxhp(Pokemon, MaxHP) :-
+    playerpokemon(Pokemon) &
+    basehp(Pokemon, BaseHP) &
+    playerlevel(Level) &
+    evaluate(plus(floor(quotient(times(BaseHP,2,Level),100)),Level,10), MaxHP)
+
+maxhp(Pokemon, MaxHP) :-
+    wildpokemon(Pokemon) &
+    basehp(Pokemon, BaseHP) &
+    wildlevel(Level) &
+    evaluate(plus(floor(quotient(times(BaseHP,2,Level),100)),Level,10), MaxHP)
+
+%%==============================================================
+%% DAMAGE CALCULATION
+%% Physical: RawDmg = (2 * Power * Atk / Def / 5) + 2
+%% Special:  RawDmg = (2 * Power * AtkSpc / DefSpc / 5) + 2
+%% FinalDmg = RawDmg * CombMult / 10
+%% Status:   0 damage
+%%==============================================================
+
+%%==============================================================
+%% EFFECTIVE ATTACK — currentattack scaled by boost stage
+%% Physical damage uses this instead of currentattack directly.
+%% Stage 0 = ×1.0, Stage 1 = ×1.5, Stage 2 = ×2.0, Stage 3 = ×2.5
+%%==============================================================
+
+effectiveatk(Pokemon, EffAtk) :-
+    currentattack(Pokemon, Atk) &
+    attackstage(Pokemon, Stage) &
+    stagemult(Stage, Mult) &
+    evaluate(floor(quotient(times(Atk,Mult),10)), EffAtk)
+
+hasboostavail :-
+    playerboosts(N) & less(0,N)
+
+%%==============================================================
+%% BATTLE XP GAIN — wildlevel × xpmultiplier, computed in LP
+%%==============================================================
+
+battlexpgain(Gain) :-
+    wildlevel(WL) & xpmultiplier(M) &
+    evaluate(times(WL,M), Gain)
+
+%%==============================================================
+%% ATTACKER LEVEL — determines who is attacking for level scaling
+%%==============================================================
+
+attackerlevel(Pokemon, Level) :-
+    playerpokemon(Pokemon) & playerlevel(Level)
+
+attackerlevel(Pokemon, Level) :-
+    wildpokemon(Pokemon) & wildlevel(Level)
+
+%%==============================================================
+%% STAB — Same Type Attack Bonus (1.5x if move type matches attacker type)
+%% Scaled x10: 15 = STAB, 10 = no STAB
+%%==============================================================
+
+stabmult(Attacker, Move, 15) :-
+    movetype(Move, MoveType) &
+    type(Attacker, MoveType)
+
+stabmult(Attacker, Move, 10) :-
+    movetype(Move, MoveType) &
+    ~type(Attacker, MoveType)
+
+%%==============================================================
+%% DAMAGE CALCULATION — Gen 1 formula
+%%
+%% Official formula: floor(((2*Level/5+2) * Power * Atk / Def) / 50) + 2
+%% then x STAB x type effectiveness
+%%
+%% All divisions truncated (floor). STAB and type are scaled x10 each,
+%% so the combined multiplier denominator is 100.
+%%==============================================================
+
+damage(Attacker, Move, Defender, 0) :-
+    isstatus(Move)
+
+damage(Attacker, Move, Defender, FinalDmg) :-
+    isphysical(Move) &
+    movepower(Move, Power) &
+    movetype(Move, MoveType) &
+    effectiveatk(Attacker, Atk) &
+    currentdefense(Defender, Def) &
+    pokemontypemult(MoveType, Defender, CombMult) &
+    attackerlevel(Attacker, Level) &
+    stabmult(Attacker, Move, Stab) &
+    evaluate(plus(floor(quotient(times(2,Level),5)),2), LvlFactor) &
+    evaluate(plus(floor(quotient(times(LvlFactor,Power,Atk),Def,50)),2), RawDmg) &
+    evaluate(floor(quotient(times(RawDmg,Stab,CombMult),100)), FinalDmg)
+
+damage(Attacker, Move, Defender, FinalDmg) :-
+    isspecial(Move) &
+    movepower(Move, Power) &
+    movetype(Move, MoveType) &
+    currentspecial(Attacker, AtkSpc) &
+    currentspecial(Defender, DefSpc) &
+    pokemontypemult(MoveType, Defender, CombMult) &
+    attackerlevel(Attacker, Level) &
+    stabmult(Attacker, Move, Stab) &
+    evaluate(plus(floor(quotient(times(2,Level),5)),2), LvlFactor) &
+    evaluate(plus(floor(quotient(times(LvlFactor,Power,AtkSpc),DefSpc,50)),2), RawDmg) &
+    evaluate(floor(quotient(times(RawDmg,Stab,CombMult),100)), FinalDmg)
+
+%%==============================================================
+%% LEGAL MOVE — knows the move AND has PP remaining AND not asleep
+%%==============================================================
+
+legalmove(Pokemon, Move) :-
+    learns(Pokemon, Move) &
+    currentpp(Pokemon, Move, PP) &
+    less(0,PP) &
+    ~asleep(Pokemon)
+
+%%==============================================================
+%% FAINT AND BATTLE OUTCOME
+%%==============================================================
+
+fainted(Pokemon) :-
+    currenthp(Pokemon, HP) &
+    leq(HP,0)
+
+battlewon :-
+    wildpokemon(W) &
+    fainted(W)
+
+battlelost :-
+    playerpokemon(P) &
+    fainted(P)
+
+%% Burn end-of-turn damage: 1/16 max hp, minimum 1
+burndamage(Pokemon, BurnDmg) :-
+    burned(Pokemon) &
+    maxhp(Pokemon, MaxHP) &
+    evaluate(floor(quotient(MaxHP,16)), Raw) &
+    evaluate(max(1,Raw), BurnDmg)
+
+%%==============================================================
+%% XP AND LEVEL-UP RULES
+%% XP needed = playerlevel * 5
+%% shouldlevelup fires when accumulated XP reaches the threshold
+%%==============================================================
+
+xptonextlevel(Needed) :-
+    playerlevel(L) &
+    evaluate(times(L,3), Needed)
+
+shouldlevelup :-
+    playerxp(XP) &
+    xptonextlevel(Needed) &
+    leq(Needed,XP)
+
+%%==============================================================
+%% HEAL CHECK
+%%==============================================================
+
+canheal :-
+    playerheals(N) &
+    less(0,N) &
+    playerpokemon(P) &
+    currenthp(P, HP) &
+    maxhp(P, MaxHP) &
+    less(HP,MaxHP)
+
+%%==============================================================
+%% EFFECTIVENESS LABEL (for display)
+%%==============================================================
+
+effectivenesslabel(0,  immune)
+effectivenesslabel(5,  notveryeffective)
+effectivenesslabel(10, normal)
+effectivenesslabel(20, supereffective)
+
+%%==============================================================
+%% TURN ORDER — player goes first if their speed >= wild speed
+%% Ties go to the player.
+%%==============================================================
+
+playergoesfirst :-
+    playerpokemon(P) & wildpokemon(W) &
+    currentspeed(P, PS) & currentspeed(W, WS) &
+    leq(WS, PS)
+
+%%==============================================================
+%% AI MOVE SCORING — score each legal move by expected damage
+%%==============================================================
+
+aiscore(Move, Score) :-
+    wildpokemon(W) &
+    playerpokemon(P) &
+    legalmove(W, Move) &
+    damage(W, Move, P, Score)
+
+hasbetterscore(Score) :-
+    aiscore(Other, OtherScore) &
+    less(Score, OtherScore)
+
+aibestmove(Move) :-
+    aiscore(Move, Score) &
+    ~hasbetterscore(Score)
+
+playermovescore(Move, Score) :-
+    playerpokemon(P) &
+    wildpokemon(W) &
+    legalmove(P, Move) &
+    damage(P, Move, W, Score)
+
+%%==============================================================
+%% LEGAL MOVE COLLECTIONS (for JS to query)
+%%==============================================================
+
+wildlegalmoves(Move) :-
+    wildpokemon(W) &
+    legalmove(W, Move)
+
+playerlegalmoves(Move) :-
+    playerpokemon(P) &
+    legalmove(P, Move)
+
+%%%% transitions.lp %%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% POKEQUEST — Transitions
-%%
-%% EpilogJS native transition syntax:
-%%   condition ==> delta
-%%
-%% The action fact (e.g. startgame(Species)) goes IN the condition.
-%% Engine.operate() adds it to facts, compupdate fires matching
-%% transitions, then removes it. Removals use ~fact in the delta.
-%%
-%% All arithmetic uses functional form: plus(), minus(), times(),
-%% quotient() — infix operators get absorbed into symbol names.
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 %%==============================================================
-%% STARTGAME — initialize player at level 5
+%% STARTGAME — initialize player at level 10
 %%==============================================================
 
 startgame(Species) &
     basehp(Species,BaseHP) & baseattack(Species,BaseAtk) &
     basedefense(Species,BaseDef) & basespecial(Species,BaseSpc) &
     basespeed(Species,BaseSpd) &
-    evaluate(plus(quotient(times(BaseHP,2,5),100),15), StartHP) &
-    evaluate(plus(quotient(times(BaseAtk,2,5),100),5), StartAtk) &
-    evaluate(plus(quotient(times(BaseDef,2,5),100),5), StartDef) &
-    evaluate(plus(quotient(times(BaseSpc,2,5),100),5), StartSpc) &
-    evaluate(plus(quotient(times(BaseSpd,2,5),100),5), StartSpd)
+    evaluate(plus(floor(quotient(times(BaseHP,2,10),100)),20), StartHP) &
+    evaluate(plus(floor(quotient(times(BaseAtk,2,10),100)),5), StartAtk) &
+    evaluate(plus(floor(quotient(times(BaseDef,2,10),100)),5), StartDef) &
+    evaluate(plus(floor(quotient(times(BaseSpc,2,10),100)),5), StartSpc) &
+    evaluate(plus(floor(quotient(times(BaseSpd,2,10),100)),5), StartSpd)
     ==>
     playerpokemon(Species) &
-    playerlevel(5) &
+    playerlevel(10) &
+    playerxp(0) &
     playerheals(3) &
     playerpos(0,0) &
     currenthp(Species,StartHP) &
     currentattack(Species,StartAtk) &
     currentdefense(Species,StartDef) &
     currentspecial(Species,StartSpc) &
-    currentspeed(Species,StartSpd)
+    currentspeed(Species,StartSpd) &
+    attackstage(Species,0)
 
 %%==============================================================
 %% INITPP — initialize PP for one move
@@ -668,6 +780,14 @@ initpp(Pokemon,Move) & movepp(Move,MaxPP) ==> currentpp(Pokemon,Move,MaxPP)
 
 playermove(C2,R2) & playerpos(C,R) ==>
     ~playerpos(C,R) & playerpos(C2,R2) & visited(C,R)
+
+%%==============================================================
+%% CLAIM TILE XP — sets current cell's bonus to 0
+%% Uses playerpos so JS passes no coordinates.
+%%==============================================================
+
+claimtilexp & playerpos(C,R) & tileexpbonus(C,R,Old) & less(0,Old) ==>
+    ~tileexpbonus(C,R,Old) & tileexpbonus(C,R,0)
 
 %%==============================================================
 %% ENCOUNTER ROLL — transient facts for encounter/spawn checks
@@ -686,30 +806,38 @@ clearspawnroll & spawnroll(N) ==> ~spawnroll(N)
 startbattle(W,Lvl) &
     basehp(W,BaseHP) & baseattack(W,BaseAtk) &
     basedefense(W,BaseDef) & basespecial(W,BaseSpc) & basespeed(W,BaseSpd) &
-    evaluate(plus(quotient(times(BaseHP,2,Lvl),100),Lvl,10), WHP) &
-    evaluate(plus(quotient(times(BaseAtk,2,Lvl),100),5), WAtk) &
-    evaluate(plus(quotient(times(BaseDef,2,Lvl),100),5), WDef) &
-    evaluate(plus(quotient(times(BaseSpc,2,Lvl),100),5), WSpc) &
-    evaluate(plus(quotient(times(BaseSpd,2,Lvl),100),5), WSpd)
+    evaluate(plus(floor(quotient(times(BaseHP,2,Lvl),100)),Lvl,10), WHP) &
+    evaluate(plus(floor(quotient(times(BaseAtk,2,Lvl),100)),5), WAtk) &
+    evaluate(plus(floor(quotient(times(BaseDef,2,Lvl),100)),5), WDef) &
+    evaluate(plus(floor(quotient(times(BaseSpc,2,Lvl),100)),5), WSpc) &
+    evaluate(plus(floor(quotient(times(BaseSpd,2,Lvl),100)),5), WSpd)
     ==>
     wildpokemon(W) & wildlevel(Lvl) &
     currenthp(W,WHP) & currentattack(W,WAtk) &
-    currentdefense(W,WDef) & currentspecial(W,WSpc) & currentspeed(W,WSpd)
+    currentdefense(W,WDef) & currentspecial(W,WSpc) & currentspeed(W,WSpd) &
+    attackstage(W,0)
 
 %%==============================================================
-%% ATTACK — deal damage and decrement PP
+%% ATTACK — decrement PP only
+%% JS queries damage view rule, applies random factor + crit in JS,
+%% then calls dealdamage(Defender, FinalAmount) for HP reduction.
 %%==============================================================
 
-attack(Attacker,Move,Defender) &
-    damage(Attacker,Move,Defender,Dmg) &
-    currenthp(Defender,OldHP) &
+attack(Attacker,Move) &
     currentpp(Attacker,Move,OldPP) &
-    evaluate(minus(OldHP,Dmg), NewHP) &
-    evaluate(max(0,NewHP), ClampedHP) &
     evaluate(minus(OldPP,1), NewPP)
     ==>
-    ~currenthp(Defender,OldHP) & currenthp(Defender,ClampedHP) &
     ~currentpp(Attacker,Move,OldPP) & currentpp(Attacker,Move,NewPP)
+
+%%==============================================================
+%% DEALDAMAGE — apply final damage to a pokemon's HP
+%%==============================================================
+
+dealdamage(Defender,Amount) &
+    currenthp(Defender,OldHP) &
+    evaluate(max(0,minus(OldHP,Amount)), NewHP)
+    ==>
+    ~currenthp(Defender,OldHP) & currenthp(Defender,NewHP)
 
 %%==============================================================
 %% STATUS MOVES
@@ -718,7 +846,7 @@ attack(Attacker,Move,Defender) &
 usegrowl(Attacker,Defender) &
     currentpp(Attacker,growl,OldPP) &
     currentattack(Defender,OldAtk) &
-    evaluate(quotient(times(OldAtk,9),10), NewAtk) &
+    evaluate(floor(quotient(times(OldAtk,9),10)), NewAtk) &
     evaluate(minus(OldPP,1), NewPP)
     ==>
     ~currentattack(Defender,OldAtk) & currentattack(Defender,NewAtk) &
@@ -727,18 +855,19 @@ usegrowl(Attacker,Defender) &
 useleer(Attacker,Defender) &
     currentpp(Attacker,leer,OldPP) &
     currentdefense(Defender,OldDef) &
-    evaluate(quotient(times(OldDef,9),10), NewDef) &
+    evaluate(floor(quotient(times(OldDef,9),10)), NewDef) &
     evaluate(minus(OldPP,1), NewPP)
     ==>
     ~currentdefense(Defender,OldDef) & currentdefense(Defender,NewDef) &
     ~currentpp(Attacker,leer,OldPP) & currentpp(Attacker,leer,NewPP)
 
-applysleep(Pokemon) &
-    currentpp(Pokemon,hypnosis,OldPP) &
+%% applysleep(Attacker, Target) — decrements attacker PP, sets target asleep
+applysleep(Attacker,Target) &
+    currentpp(Attacker,hypnosis,OldPP) &
     evaluate(minus(OldPP,1), NewPP)
     ==>
-    asleep(Pokemon) &
-    ~currentpp(Pokemon,hypnosis,OldPP) & currentpp(Pokemon,hypnosis,NewPP)
+    asleep(Target) &
+    ~currentpp(Attacker,hypnosis,OldPP) & currentpp(Attacker,hypnosis,NewPP)
 
 wakeup(Pokemon) & asleep(Pokemon) ==> ~asleep(Pokemon)
 
@@ -746,7 +875,7 @@ applyburn(Pokemon) ==> burned(Pokemon)
 
 applyparalysis(Pokemon) &
     currentspeed(Pokemon,OldSpd) &
-    evaluate(quotient(OldSpd,4), NewSpd)
+    evaluate(floor(quotient(OldSpd,4)), NewSpd)
     ==>
     paralyzed(Pokemon) &
     ~currentspeed(Pokemon,OldSpd) & currentspeed(Pokemon,NewSpd)
@@ -789,31 +918,87 @@ endbattle &
     ~currenthp(W,WHP) & ~currentattack(W,WAtk) &
     ~currentdefense(W,WDef) & ~currentspecial(W,WSpc) & ~currentspeed(W,WSpd)
 
+%%==============================================================
+%% GAINXP — add XP after a battle win
+%%==============================================================
+
+gainxp(Amount) &
+    playerxp(OldXP) &
+    evaluate(plus(OldXP,Amount), NewXP)
+    ==>
+    ~playerxp(OldXP) & playerxp(NewXP)
+
+%%==============================================================
+%% DIFFICULTY INIT
+%%==============================================================
+
+setheals(N) & playerheals(Old) ==> ~playerheals(Old) & playerheals(N)
+
+%%==============================================================
+%% STAT BOOST (X Attack)
+%%==============================================================
+
+boostattack(Pokemon) &
+    attackstage(Pokemon,Old) &
+    playerboosts(N) & less(0,N) &
+    evaluate(min(2,plus(Old,1)), New) &
+    evaluate(minus(N,1), NNew)
+    ==>
+    ~attackstage(Pokemon,Old) & attackstage(Pokemon,New) &
+    ~playerboosts(N) & playerboosts(NNew)
+
+clearattackstage(Pokemon) & attackstage(Pokemon,Old) ==>
+    ~attackstage(Pokemon,Old) & attackstage(Pokemon,0)
+
+%%==============================================================
+%% QUEST COUNTERS
+%%==============================================================
+
+incrementterrainkill(T) & defeatedinterrain(T,Old) &
+    evaluate(plus(Old,1),New)
+    ==> ~defeatedinterrain(T,Old) & defeatedinterrain(T,New)
+
+incrementtotalwins & totalwins(Old) &
+    evaluate(plus(Old,1),New)
+    ==> ~totalwins(Old) & totalwins(New)
+
+incrementvisits & visitedcount(Old) &
+    evaluate(plus(Old,1),New)
+    ==> ~visitedcount(Old) & visitedcount(New)
+
 clearwildpp(Wild,Move) & currentpp(Wild,Move,PP) ==> ~currentpp(Wild,Move,PP)
 clearwildstatus(Wild)   & burned(Wild)    ==> ~burned(Wild)
 clearwildparalysis(Wild)& paralyzed(Wild) ==> ~paralyzed(Wild)
 clearwildsleep(Wild)    & asleep(Wild)    ==> ~asleep(Wild)
 
 %%==============================================================
-%% LEVELUP — increment level, scale all stats, restore HP to new max
+%% LEVELUP — fires when shouldlevelup is true
+%% Stats scale, HP stays as-is, XP carries over remainder
 %%==============================================================
 
 levelup &
+    shouldlevelup &
     playerpokemon(P) & playerlevel(OldLvl) &
-    currenthp(P,OldHP) & currentattack(P,OldAtk) &
+    playerxp(OldXP) &
+    currenthp(P,OldHP) &
+    currentattack(P,OldAtk) &
     currentdefense(P,OldDef) & currentspecial(P,OldSpc) & currentspeed(P,OldSpd) &
     basehp(P,BaseHP) & baseattack(P,BaseAtk) & basedefense(P,BaseDef) &
     basespecial(P,BaseSpc) & basespeed(P,BaseSpd) &
     evaluate(plus(OldLvl,1), NewLvl) &
-    evaluate(plus(quotient(times(BaseHP,2,NewLvl),100),NewLvl,10), NewMaxHP) &
-    evaluate(plus(quotient(times(BaseAtk,2,NewLvl),100),5), NewAtk) &
-    evaluate(plus(quotient(times(BaseDef,2,NewLvl),100),5), NewDef) &
-    evaluate(plus(quotient(times(BaseSpc,2,NewLvl),100),5), NewSpc) &
-    evaluate(plus(quotient(times(BaseSpd,2,NewLvl),100),5), NewSpd)
+    evaluate(times(OldLvl,3), Threshold) &
+    evaluate(max(0,minus(OldXP,Threshold)), NewXP) &
+    evaluate(plus(floor(quotient(times(BaseHP,2,NewLvl),100)),NewLvl,10), NewMaxHP) &
+    evaluate(plus(floor(quotient(times(BaseAtk,2,NewLvl),100)),5), NewAtk) &
+    evaluate(plus(floor(quotient(times(BaseDef,2,NewLvl),100)),5), NewDef) &
+    evaluate(plus(floor(quotient(times(BaseSpc,2,NewLvl),100)),5), NewSpc) &
+    evaluate(plus(floor(quotient(times(BaseSpd,2,NewLvl),100)),5), NewSpd)
     ==>
     ~playerlevel(OldLvl) & playerlevel(NewLvl) &
+    ~playerxp(OldXP) & playerxp(NewXP) &
     ~currenthp(P,OldHP) & currenthp(P,NewMaxHP) &
     ~currentattack(P,OldAtk) & currentattack(P,NewAtk) &
     ~currentdefense(P,OldDef) & currentdefense(P,NewDef) &
     ~currentspecial(P,OldSpc) & currentspecial(P,NewSpc) &
     ~currentspeed(P,OldSpd) & currentspeed(P,NewSpd)
+

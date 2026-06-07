@@ -199,15 +199,10 @@ const Battle = (() => {
       return;
     }
 
-    // get all [move, score] pairs from LP, pick the highest scoring move
-    const scores = Engine.setofall2('M', 'S', 'aiscore(M,S)');
-    if (scores.length === 0) {
+    const bestMove = Engine.lookup('M', 'aibestmove(M)');
+    if (!bestMove) {
       log(`${wild} has no moves — it struggles!`);
     } else {
-      // argmax: reduce to the [move, score] pair with the biggest score
-      const [bestMove] = scores.reduce(
-        ([bm, bs], [m, s]) => parseInt(s) > parseInt(bs) ? [m, s] : [bm, bs]
-      );
       const player = Engine.lookup('P', 'playerpokemon(P)');
       if (Engine.check(`isstatus(${bestMove})`)) {
         applyStatusMove(wild, bestMove, player);

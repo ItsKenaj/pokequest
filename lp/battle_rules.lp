@@ -301,6 +301,14 @@ aiscore(Move, Score) :-
     legalmove(W, Move) &
     damage(W, Move, P, Score)
 
+hasbetterscore(Score) :-
+    aiscore(Other, OtherScore) &
+    less(Score, OtherScore)
+
+aibestmove(Move) :-
+    aiscore(Move, Score) &
+    ~hasbetterscore(Score)
+
 playermovescore(Move, Score) :-
     playerpokemon(P) &
     wildpokemon(W) &
